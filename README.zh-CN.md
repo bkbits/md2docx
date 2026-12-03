@@ -18,7 +18,7 @@
 - 支持围栏代码块和 Pygments 语法高亮（`gray-background` 主题下代码为单色）；整块词法分析，多行字符串与注释高亮一致；语言标记只用于选择词法器，不会写成 `TEXT`、`RUST` 之类的标签段落
 - 代码块使用单一段落 + 段内换行：200 行代码的 `document.xml` 从约 470 KB 降到约 125 KB
 - 支持本地图片、`file://` 图片、远程图片、Base64 图片和 SVG 转换
-- 支持 Mermaid 图表渲染为图片后嵌入 Word；每图独立 CLI 进程、最多 10 路并发，单图失败独立降级
+- 支持 Mermaid 图表渲染为图片后嵌入 Word；每图独立 CLI 进程、最多 10 路并发，图高默认不超过 `7.5in`，单图失败独立降级
 - 支持 LaTeX 行内公式和块级公式；无法渲染时保留公式源文
 - 公式识别在词法阶段完成，不会误伤行内代码、缩进代码块、围栏代码块或货币金额
 - 自动忽略 YAML front matter 与 HTML 注释
@@ -146,7 +146,7 @@ python scripts/markdown_to_word.py \
 - 行距：`1.5` 倍（正文、标题、列表）；表格单元格内为单倍行距
 - 正文段落：首行缩进两个字符（`2 ×` 正文字号，Word 显示为“2 字符”）
 - 表格：整体居中；表头居中加粗、主题色底纹（`gray-background` 下为 `BFBFBF`）、上下单元格边距 `3.5pt`；表体左对齐（显式对齐语法优先）、交替行 `F7F9FB` 浅底；`0.5pt` 单线边框；单元格垂直居中
-- 图片：居中
+- 图片：居中；Mermaid 图高度默认不超过 `7.5in`（可用 `--mermaid-max-height` 调整）
 - 页面：A4
 - 标题字号：H1 `22pt`、H2 `18pt`、H3 `16pt`、H4 `14pt`、H5 `13pt`、H6 `12pt`；标题均左对齐
 
@@ -181,7 +181,7 @@ python scripts/markdown_to_word.py \
 
 脚本会依次检测全局 `mmdc`、`bunx --bun @mermaid-js/mermaid-cli` 和 `npx --yes @mermaid-js/mermaid-cli`。首次使用 `bunx` 或 `npx` 可能需要联网下载依赖。
 
-Mermaid 配置使用紧凑排版：主题字号 `15px`，flowchart 节点 / 层级间距 `30`、节点内边距 `6`、图外边距 `4`，sequence 与 gantt 间距同步收紧。`skip` 仅用于快速检查排版；交付文档请使用 `required`，确保图源不会以纯文本形式留在正文中。
+Mermaid 配置使用紧凑排版：主题字号 `15px`，flowchart 节点 / 层级间距 `22`、节点内边距 `6`、图外边距 `4`，sequence 与 gantt 间距同步收紧。Mermaid 图高度默认不超过 `7.5in`，避免垂直流程图占满整页；可用 `--mermaid-max-height` 调整。`skip` 仅用于快速检查排版；交付文档请使用 `required`，确保图源不会以纯文本形式留在正文中。
 
 ## Python 调用
 
@@ -232,14 +232,14 @@ python -m pytest tests -q
 - `tests/test_document.py`：页面与样式、主题色、标题缩放、封面/目录、书签唯一、内链与外链、参数校验、overwrite、默认输出名、容器完整性、大代码块规模
 - `tests/test_heading_numbering.py`：多级编号定义（`1.`/`1.1.`/`1.1.1.`、不缩进）、标题前缀删除（多级数字、中文序号、章节、字母）、封面标题不编号、默认关闭、CLI 参数
 - `tests/test_themes_fonts.py`：九种主题与别名、hex 颜色、字体别名、字号边界、标题尺寸表、灰度主题黑色文本、标题 slug、书签名、图片扩展名、front matter 边界、纯函数
-- `tests/test_cli_media.py`：CLI 退出码、Mermaid 三模式与并发渲染（逐图调用次数、10 路并发上限、超时）、Mermaid 配置与环境变量、远程图片 16 MB 限制、任务清单字形
+- `tests/test_cli_media.py`：CLI 退出码、Mermaid 三模式与并发渲染（逐图调用次数、10 路并发上限、超时）、Mermaid 配置与环境变量、Mermaid 图高上限（默认 7.5in、自定义）、远程图片 16 MB 限制、任务清单字形
 - `tests/test_cli_extended.py`：`--help`、互斥参数、默认输出名、样式参数透传、cover+toc、overwrite、`--no-download-images`、错误与警告输出
 - `tests/test_robustness.py`：空/纯空白/仅 front matter 文档、BOM、CRLF、扩展名、幂等性与临时目录清理（含失败路径）、大型混合文档、计数器一致性、特殊字符、rels 完整性
 - `tests/test_internals.py`：Mermaid 命令优先级与 Chrome 探测、并发超时/缺失产出、嵌套表与前后文本、`section`/未知块回退、非法 `start`、列表样式缺失降级、列宽最小值、超链接空格与粗斜体、Pygments token 映射、SVG 转换成功与失败、真实子进程 CLI
 
 `tests/docx_helpers.py` 提供 `assert_document_integrity()`：校验 zip 容器、XML 可解析、`pStyle` 均在 `styles.xml`、`numId` 均在 `numbering.xml`、`r:id` 均有关系项、书签 start/end 成对、`docPr` id 唯一。所有含图片和表格的用例都跑这项检查。
 
-当前规模：**369 个用例，`scripts/markdown_to_word.py` 行覆盖 95%**（未覆盖主要是防御性分支与 `__main__` 子进程入口）。
+当前规模：**380 个用例，`scripts/markdown_to_word.py` 行覆盖 95%**（未覆盖主要是防御性分支与 `__main__` 子进程入口）。
 
 ## 转换验证
 

@@ -18,6 +18,7 @@ from scripts.markdown_to_word import (
     slugify_heading,
     strip_front_matter,
     validate_font_size,
+    validate_mermaid_max_height,
     weighted_text_length,
 )
 
@@ -100,6 +101,17 @@ def test_font_size_out_of_range(size):
 
 def test_font_size_accepts_numeric_strings():
     assert validate_font_size("11") == pytest.approx(11)
+
+
+@pytest.mark.parametrize("height", [1, 5.5, 7.5, 9.9])
+def test_mermaid_max_height_accepted(height):
+    assert validate_mermaid_max_height(height) == pytest.approx(height)
+
+
+@pytest.mark.parametrize("height", [0, 0.9, 10, 20])
+def test_mermaid_max_height_out_of_range(height):
+    with pytest.raises(ValueError):
+        validate_mermaid_max_height(height)
 
 
 def test_minimum_font_size_document_is_valid(convert):

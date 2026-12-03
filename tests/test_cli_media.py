@@ -14,7 +14,9 @@ import pytest
 
 from docx_helpers import full_text, load, media_names
 from scripts.markdown_to_word import (
+    MAX_IMAGE_WIDTH_INCHES,
     MAX_REMOTE_IMAGE_BYTES,
+    MERMAID_MAX_HEIGHT_INCHES,
     MermaidRenderer,
     main,
     markdown_to_word,
@@ -391,11 +393,76 @@ def test_mermaid_auto_mode_writes_configs(tmp_path, monkeypatch):
     assert config["theme"] == "base"
     assert config["themeVariables"]["primaryBorderColor"] == "#2980B9"
     assert config["themeVariables"]["fontSize"] == "15px"
-    assert config["flowchart"]["nodeSpacing"] == 30
-    assert config["flowchart"]["rankSpacing"] == 30
+    assert config["flowchart"]["nodeSpacing"] == 22
+    assert config["flowchart"]["rankSpacing"] == 22
     assert config["sequence"]["actorMargin"] == 30
     puppeteer = json.loads(renderer.puppeteer_path.read_text(encoding="utf-8"))
     assert puppeteer["headless"] is True
+
+
+def _tall_png(path: Path) -> Path:
+    from PIL import Image
+
+    Image.new("RGB", (300, 3000), "white").save(path)
+    return path
+
+
+def test_mermaid_tall_diagram_respects_default_height(
+    convert, monkeypatch, tmp_path
+):
+    tall = _tall_png(tmp_path / "tall.png")
+    monkeypatch.setattr(
+        MermaidRenderer,
+        "render_all",
+        lambda self, sources: [(tall, None) for _ in sources],
+    )
+    result = convert("```mermaid\ngraph TD\n  A --> B\n```\n")
+    shape = load(result.output_path).inline_shapes[0]
+
+    assert shape.height.inches == pytest.approx(
+        MERMAID_MAX_HEIGHT_INCHES, abs=0.01
+    )
+    assert shape.width.inches <= MAX_IMAGE_WIDTH_INCHES + 0.01
+
+
+def test_mermaid_custom_max_height(convert, monkeypatch, tmp_path):
+    tall = _tall_png(tmp_path / "tall.png")
+    monkeypatch.setattr(
+        MermaidRenderer,
+        "render_all",
+        lambda self, sources: [(tall, None) for _ in sources],
+    )
+    result = convert(
+        "```mermaid\ngraph TD\n  A --> B\n```\n",
+        mermaid_max_height=5,
+    )
+    shape = load(result.output_path).inline_shapes[0]
+
+    assert shape.height.inches == pytest.approx(5, abs=0.01)
+
+
+def test_cli_mermaid_max_height(tmp_path, monkeypatch):
+    tall = _tall_png(tmp_path / "tall.png")
+    monkeypatch.setattr(
+        MermaidRenderer,
+        "render_all",
+        lambda self, sources: [(tall, None) for _ in sources],
+    )
+    output = tmp_path / "height.docx"
+    exit_code = main(
+        [
+            "--markdown-content",
+            "```mermaid\ngraph TD\n  A --> B\n```\n",
+            "--output",
+            str(output),
+            "--mermaid-max-height",
+            "6",
+        ]
+    )
+
+    assert exit_code == 0
+    shape = load(output).inline_shapes[0]
+    assert shape.height.inches == pytest.approx(6, abs=0.01)
 
 
 def test_mermaid_environment_sets_puppeteer_paths(tmp_path, monkeypatch):

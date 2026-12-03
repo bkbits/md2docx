@@ -72,7 +72,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 | 行距 | 正文、标题、列表 `1.5` 倍；表格单元格内单倍 |
 | 首行缩进 | 正文段落缩进两个字符（`2 ×` 正文字号，对应 Word `firstLineChars=200`） |
 | 表格 | 整体居中；表头居中加粗、主题色底纹（`gray-background` 下为 `BFBFBF`）、上下单元格边距 `3.5pt`；表体左对齐（Markdown 显式对齐优先）、交替行 `F7F9FB` 浅底；`0.5pt` 单线边框；单元格垂直居中；段落间距 `0.75pt` |
-| 图片 | 居中，宽度不超过页面内容区 |
+| 图片 | 居中，宽度不超过页面内容区；Mermaid 图高度默认不超过 `7.5in` |
 | 页面 | A4，标题映射为 Word 原生 `Heading 1` 至 `Heading 6` |
 
 中文字体由 `w:eastAsia` 控制，英文与数字由 `w:ascii`/`w:hAnsi` 控制，因此同一段落可同时满足中英文字体要求。
@@ -102,6 +102,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 | `--multi-level-headings` | 关闭 | 标题自动编号 `1.`/`1.1.`/`1.1.1.`（不缩进），删除标题自带编号前缀；封面标题除外 |
 | `--mermaid` | `auto` | `auto` / `required` / `skip` |
 | `--mermaid-timeout` | `120` | 单张 Mermaid 渲染超时（秒） |
+| `--mermaid-max-height` | `7.5` | Mermaid 图最大高度（英寸，1-9.9） |
 | `--no-download-images` | 关闭 | 不下载远程图片，避免联网 |
 | `--overwrite` | 关闭 | 允许覆盖已存在的输出文件 |
 
@@ -168,7 +169,7 @@ Mermaid CLI 与浏览器的检测顺序见上文“依赖”。首次调用需�
 
 多图渲染按图拆分为独立命令，最多 `10` 个 mmdc 进程同时执行。首次使用 `bunx`/`npx` 时缓存尚未就绪，建议先用一张图的文档预热，避免多个进程同时下载或写缓存。
 
-图表使用紧凑排版：主题字号 `15px`，flowchart 节点 / 层级间距 `30`、节点内边距 `6`、图外边距 `4`，sequence 演员与消息间距同步收紧，gantt 字号 `15`、行高 `18`。
+图表使用紧凑排版：主题字号 `15px`，flowchart 节点 / 层级间距 `22`、节点内边距 `6`、图外边距 `4`，sequence 演员与消息间距同步收紧，gantt 字号 `15`、行高 `18`。Mermaid 图默认高度上限 `7.5in`，避免垂直流程图占满整页；可用 `--mermaid-max-height` 调整。
 
 远程图片默认会下载并嵌入 DOCX，单张上限 16 MB，超时 20 秒。如涉及隐私、离线转换或不应访问外网，使用 `--no-download-images`。
 
@@ -184,7 +185,7 @@ Mermaid CLI 与浏览器的检测顺序见上文“依赖”。首次调用需�
 - 带语言标记的围栏代码块和 Pygments 语法高亮（围栏支持 `~` 与更长的闭合围栏）；整块词法分析，多行字符串与注释高亮一致；语言标记只用于选择词法器，不写成 `TEXT`、`RUST` 之类的标签段落
 - 代码块使用单一段落 + 段内换行，文件体积更小；长代码块可跨页
 - 本地图片、`file://` 图片、远程图片、Base64 图片和 SVG 转换
-- Mermaid 图表转 PNG 并嵌入 DOCX；每张图由独立 CLI 进程渲染，最多 `10` 路并发（`MERMAID_MAX_WORKERS`），单图失败只降级该图（`auto`）或整体报错（`required`）
+- Mermaid 图表转 PNG 并嵌入 DOCX；每图独立 CLI 进程，最多 `10` 路并发（`MERMAID_MAX_WORKERS`），图高默认不超过 `7.5in`，单图失败只降级该图（`auto`）或整体报错（`required`）
 - `$...$` 与 `$$...$$` 公式；有 matplotlib 时尝试渲染，否则保留源文
 
 公式识别在词法阶段完成，不会进入行内代码、缩进代码块或围栏代码块，也不会把货币金额（如 `$5` 与 `$10`）当作公式。文档开头的 YAML front matter 会被忽略，HTML 注释不会写入正文。

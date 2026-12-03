@@ -18,7 +18,7 @@
 - Supports fenced code blocks with Pygments syntax highlighting (monochrome under the `gray-background` theme); whole-block lexing keeps highlighting consistent across multi-line strings and comments; the fence language only selects the lexer and is never written as a `TEXT`, `RUST`, or similar label paragraph
 - Code blocks use a single paragraph with in-paragraph line breaks: `document.xml` for 200 lines of code drops from about 470 KB to about 125 KB
 - Supports local images, `file://` images, remote images, Base64 images, and SVG conversion
-- Renders Mermaid diagrams to PNG and embeds them; each diagram runs as its own CLI process with up to 10 concurrent workers, and a failing diagram falls back independently
+- Renders Mermaid diagrams to PNG and embeds them; each diagram runs as its own CLI process with up to 10 concurrent workers, diagram height defaults to at most `7.5in`, and a failing diagram falls back independently
 - Supports inline and block LaTeX formulas; preserves the source when rendering is unavailable
 - Formula detection happens during lexing, so inline code, indented code blocks, fenced code blocks, and currency amounts are not misparsed
 - Ignores YAML front matter and HTML comments
@@ -146,7 +146,7 @@ Defaults:
 - Line spacing: `1.5` (body, headings, lists); single line spacing inside table cells
 - Body paragraphs: first line indented by two characters (`2 ×` body font size, Word shows "2 characters")
 - Tables: centered; header row centered, bold and filled with the theme color (`BFBFBF` under `gray-background`) with `3.5pt` top/bottom cell padding; body cells left-aligned (explicit alignment syntax wins) with `F7F9FB` banding; `0.5pt` single borders; cells vertically centered
-- Images: centered
+- Images: centered; Mermaid diagrams default to a maximum height of `7.5in` (adjust with `--mermaid-max-height`)
 - Page: A4
 - Heading sizes: H1 `22pt`, H2 `18pt`, H3 `16pt`, H4 `14pt`, H5 `13pt`, H6 `12pt`; all headings are left-aligned
 
@@ -181,7 +181,7 @@ Available themes:
 
 The script probes the global `mmdc`, then `bunx --bun @mermaid-js/mermaid-cli`, then `npx --yes @mermaid-js/mermaid-cli`. The first `bunx` or `npx` run may need network access to download packages.
 
-Mermaid runs with a compact layout: theme font size `15px`, flowchart node/rank spacing `30`, node padding `6`, diagram padding `4`, tightened sequence and gantt spacing.
+Mermaid runs with a compact layout: theme font size `15px`, flowchart node/rank spacing `22`, node padding `6`, diagram padding `4`, tightened sequence and gantt spacing. Mermaid diagrams default to a maximum height of `7.5in` so tall vertical flowcharts do not consume a whole page; adjust with `--mermaid-max-height`.
 
 ## Python API
 
@@ -232,14 +232,14 @@ Coverage:
 - `tests/test_document.py`: page and styles, theme colors, heading scaling, cover/TOC, unique bookmarks, internal and external links, argument validation, overwrite, default output name, container integrity, large code-block size
 - `tests/test_heading_numbering.py`: multilevel definition (`1.`/`1.1.`/`1.1.1.`, flush left), prefix stripping (numeric, Chinese, chapter, letter prefixes), cover title exclusion, default off, CLI flag
 - `tests/test_themes_fonts.py`: nine themes and aliases, hex colors, font aliases, font-size bounds, heading size table, black text under the gray theme, heading slugs, bookmark names, image extensions, front-matter boundaries, pure functions
-- `tests/test_cli_media.py`: CLI exit codes, the three Mermaid modes and concurrent rendering (per-diagram invocation counts, 10-worker cap, timeouts), Mermaid config and environment variables, 16 MB remote-image limit, task-list glyphs
+- `tests/test_cli_media.py`: CLI exit codes, the three Mermaid modes and concurrent rendering (per-diagram invocation counts, 10-worker cap, timeouts), Mermaid config and environment variables, Mermaid height limits (default 7.5in, custom), 16 MB remote-image limit, task-list glyphs
 - `tests/test_cli_extended.py`: `--help`, mutually exclusive arguments, default output name, style option passthrough, cover+toc, overwrite, `--no-download-images`, error and warning output
 - `tests/test_robustness.py`: empty/whitespace-only/front-matter-only documents, BOM, CRLF, extensions, idempotence and temp-directory cleanup (including failure paths), large mixed documents, counter consistency, special characters, rels integrity
 - `tests/test_internals.py`: Mermaid command priority and Chrome detection, concurrent timeout/missing output, nested tables with surrounding text, `section`/unknown-block fallback, invalid `start`, fallback for missing list styles, minimum column widths, spaces and bold/italic in hyperlinks, Pygments token mapping, SVG conversion success and failure, real subprocess CLI
 
 `tests/docx_helpers.py` provides `assert_document_integrity()`: it validates the zip container, XML parsing, that every `pStyle` exists in `styles.xml`, every `numId` exists in `numbering.xml`, every `r:id` has a relationship, bookmark start/end pairs, and unique `docPr` ids. Every test involving images or tables runs this check.
 
-Current size: **369 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
+Current size: **380 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
 
 ## Verifying the output
 

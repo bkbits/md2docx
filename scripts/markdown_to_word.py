@@ -142,6 +142,9 @@ A4_HEIGHT_INCHES = 11.6929
 PAGE_MARGIN_INCHES = 0.72
 MAX_IMAGE_WIDTH_INCHES = A4_WIDTH_INCHES - (2 * PAGE_MARGIN_INCHES)
 MAX_IMAGE_HEIGHT_INCHES = A4_HEIGHT_INCHES - (2 * PAGE_MARGIN_INCHES) - 0.35
+# Tall Mermaid diagrams are capped below the full page height so they do not
+# consume an entire page; regular images keep MAX_IMAGE_HEIGHT_INCHES.
+MERMAID_MAX_HEIGHT_INCHES = 7.5
 REMOTE_IMAGE_TIMEOUT_SECONDS = 20
 MAX_REMOTE_IMAGE_BYTES = 16 * 1024 * 1024
 # Each Mermaid diagram is rendered by its own CLI process; cap the number of
@@ -628,8 +631,8 @@ class MermaidRenderer:
             "flowchart": {
                 "htmlLabels": True,
                 "useMaxWidth": True,
-                "nodeSpacing": 30,
-                "rankSpacing": 30,
+                "nodeSpacing": 22,
+                "rankSpacing": 22,
                 "padding": 6,
                 "diagramPadding": 4,
             },
@@ -818,6 +821,7 @@ class MarkdownDocxConverter:
         latin_font: str,
         mermaid_mode: str,
         mermaid_timeout: int,
+        mermaid_max_height: float,
         download_images: bool,
         gray_background: bool,
         cover: bool,
@@ -840,6 +844,7 @@ class MarkdownDocxConverter:
         self.font_size = font_size
         self.heading_font = heading_font
         self.latin_font = latin_font
+        self.mermaid_max_height = mermaid_max_height
         self.heading_sizes = {
             1: max(font_size + 10, 22),
             2: max(font_size + 6, 18),
@@ -1394,6 +1399,7 @@ class MarkdownDocxConverter:
                         rendered,
                         alt=f"Mermaid diagram {self.mermaid_index}",
                         force_max_width=True,
+                        max_height=self.mermaid_max_height,
                     )
                 except Exception as exc:
                     self.result.mermaid_fallback += 1
@@ -1921,6 +1927,7 @@ class MarkdownDocxConverter:
         alt: str,
         force_max_width: bool,
         max_width: float = MAX_IMAGE_WIDTH_INCHES,
+        max_height: float = MAX_IMAGE_HEIGHT_INCHES,
     ) -> None:
         paragraph = self.document.add_paragraph()
         paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1930,7 +1937,7 @@ class MarkdownDocxConverter:
             path,
             self.work_dir,
             max_width=max_width,
-            max_height=MAX_IMAGE_HEIGHT_INCHES,
+            max_height=max_height,
             force_max_width=force_max_width,
         )
         inline = paragraph.add_run().add_picture(
@@ -2055,6 +2062,7 @@ def markdown_to_word(
     output_path: str | Path | None = None,
     mermaid_mode: str = "auto",
     mermaid_timeout: int = 120,
+    mermaid_max_height: float = MERMAID_MAX_HEIGHT_INCHES,
     download_images: bool = True,
     overwrite: bool = False,
     cover: bool = False,
@@ -2080,6 +2088,7 @@ def markdown_to_word(
     resolved_heading_font = resolve_font(heading_font)
     resolved_latin_font = resolve_font(latin_font)
     resolved_size = validate_font_size(font_size)
+    resolved_mermaid_height = validate_mermaid_max_height(mermaid_max_height)
     if mermaid_mode not in {"auto", "required", "skip"}:
         raise ValueError("mermaid_mode must be auto, required, or skip")
 
@@ -2123,6 +2132,7 @@ def markdown_to_word(
         latin_font=resolved_latin_font,
         mermaid_mode=mermaid_mode,
         mermaid_timeout=mermaid_timeout,
+        mermaid_max_height=resolved_mermaid_height,
         download_images=download_images,
         gray_background=theme_name == "gray-background",
         cover=cover or toc,
@@ -2191,6 +2201,16 @@ def validate_font_size(value: float) -> float:
     if not 6 <= size <= 72:
         raise ValueError("font_size must be between 6 and 72 points")
     return size
+
+
+def validate_mermaid_max_height(value: float) -> float:
+    height = float(value)
+    if not 1 <= height <= MAX_IMAGE_HEIGHT_INCHES:
+        raise ValueError(
+            "mermaid_max_height must be between 1 and "
+            f"{MAX_IMAGE_HEIGHT_INCHES:.2f} inches"
+        )
+    return height
 
 
 def slugify_heading(value: str, separator: str = "-") -> str:
@@ -2769,6 +2789,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Timeout in seconds for each Mermaid diagram (default: 120).",
     )
     parser.add_argument(
+        "--mermaid-max-height",
+        type=float,
+        default=MERMAID_MAX_HEIGHT_INCHES,
+        help=(
+            "Maximum height of embedded Mermaid diagrams in inches "
+            f"(default: {MERMAID_MAX_HEIGHT_INCHES})."
+        ),
+    )
+    parser.add_argument(
         "--no-download-images",
         action="store_true",
         help="Do not download HTTP/HTTPS images; preserve them as text references.",
@@ -2796,6 +2825,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_path=arguments.output,
             mermaid_mode=arguments.mermaid,
             mermaid_timeout=arguments.mermaid_timeout,
+            mermaid_max_height=arguments.mermaid_max_height,
             download_images=not arguments.no_download_images,
             overwrite=arguments.overwrite,
             cover=arguments.cover,
