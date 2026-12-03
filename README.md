@@ -10,6 +10,7 @@
 - Accepts a Markdown string directly
 - Parses with `markdown-it-py` (CommonMark plus GFM tables and strikethrough); nested lists and code fences follow CommonMark rules
 - Supports H1-H6 headings mapped to native Word heading styles, with automatic de-duplication of repeated headings
+- Optional multi-level heading numbering (`--multi-level-headings`): numbers body headings as `1.`/`1.1.`/`1.1.1.` without indentation and strips numbering prefixes embedded in heading text; the cover title is never numbered or stripped
 - Supports bold, italic, strikethrough, and inline code, plus HTML `<u>`, `<sub>`, and `<sup>` underline and sub/superscript
 - Supports ordered, unordered, and nested lists plus task lists (checkboxes use `■`/`□`, so no special symbol font is required); blockquotes, code blocks, and tables inside list items are preserved
 - Supports GFM tables with themed header rows, centered headers, left-aligned body cells, zebra striping, `0.5pt` borders, and column-width estimation; tables nested inside cells become real Word nested tables
@@ -40,6 +41,7 @@ md2docx/
     ├── test_cli_media.py
     ├── test_code_blocks.py
     ├── test_document.py
+    ├── test_heading_numbering.py
     ├── test_images.py
     ├── test_internals.py
     ├── test_lists.py
@@ -148,6 +150,8 @@ Defaults:
 - Page: A4
 - Heading sizes: H1 `22pt`, H2 `18pt`, H3 `16pt`, H4 `14pt`, H5 `13pt`, H6 `12pt`; all headings are left-aligned
 
+`--multi-level-headings` creates a native Word multilevel list for body headings: H1 to H6 render as `1.`, `1.1.`, `1.1.1.`, and so on, flush left; common prefixes at the start of heading text (`1.1.3.`, `一、`, `（一）`, `第1章`, `A.`) are removed; the cover title keeps its text and is not numbered.
+
 Available themes:
 
 - `traditional-black`
@@ -166,6 +170,7 @@ Available themes:
 
 - `--cover`: uses the first level-1 Markdown heading as the cover title and adds the current date.
 - `--toc`: inserts a native Word TOC field on the page after the cover; implies a cover.
+- `--multi-level-headings`: adds multilevel numbering to body headings and strips their embedded prefixes; the cover title is excluded. Works with `--cover` and `--toc`.
 - Word asks to update fields when the document opens; you can also right-click the TOC and choose "Update Field".
 
 ## Mermaid handling modes
@@ -225,6 +230,7 @@ Coverage:
 - `tests/test_tables.py`: header detection, repeated headers, header centering and padding, body alignment, font size, zebra striping, column-width and minimum-width allocation, rows with mismatched cell counts, multi-line cells, empty tables, single columns, two- and three-level nesting with width constraints, cell whitespace normalization, large tables
 - `tests/test_images.py`: relative/parent/percent-encoded/absolute/`file://` paths, width and height limits, natural size, alt text as description, duplicate-image deduplication, WebP to PNG, invalid base64, invalid MIME, missing-image placeholders, no network access when downloads are disabled, SVG fallback
 - `tests/test_document.py`: page and styles, theme colors, heading scaling, cover/TOC, unique bookmarks, internal and external links, argument validation, overwrite, default output name, container integrity, large code-block size
+- `tests/test_heading_numbering.py`: multilevel definition (`1.`/`1.1.`/`1.1.1.`, flush left), prefix stripping (numeric, Chinese, chapter, letter prefixes), cover title exclusion, default off, CLI flag
 - `tests/test_themes_fonts.py`: nine themes and aliases, hex colors, font aliases, font-size bounds, heading size table, black text under the gray theme, heading slugs, bookmark names, image extensions, front-matter boundaries, pure functions
 - `tests/test_cli_media.py`: CLI exit codes, the three Mermaid modes and concurrent rendering (per-diagram invocation counts, 10-worker cap, timeouts), Mermaid config and environment variables, 16 MB remote-image limit, task-list glyphs
 - `tests/test_cli_extended.py`: `--help`, mutually exclusive arguments, default output name, style option passthrough, cover+toc, overwrite, `--no-download-images`, error and warning output
@@ -233,7 +239,7 @@ Coverage:
 
 `tests/docx_helpers.py` provides `assert_document_integrity()`: it validates the zip container, XML parsing, that every `pStyle` exists in `styles.xml`, every `numId` exists in `numbering.xml`, every `r:id` has a relationship, bookmark start/end pairs, and unique `docPr` ids. Every test involving images or tables runs this check.
 
-Current size: **355 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
+Current size: **369 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
 
 ## Verifying the output
 

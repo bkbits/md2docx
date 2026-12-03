@@ -148,6 +148,19 @@ MAX_REMOTE_IMAGE_BYTES = 16 * 1024 * 1024
 # processes running at the same time to keep memory and CPU usage bounded.
 MERMAID_MAX_WORKERS = 10
 
+# Common numbering prefixes embedded in Markdown heading text. Only the
+# leading match is removed; anything after it is kept verbatim.
+HEADING_NUMBER_PREFIX_PATTERN = re.compile(
+    r"^\s*(?:"
+    r"第[一二三四五六七八九十百零〇0-9]+[章节篇部][：:]?"
+    r"|[（(][一二三四五六七八九十百零〇0-9]+[）)]"
+    r"|[一二三四五六七八九十百零〇]+[、.]"
+    r"|[0-9]+(?:\.[0-9]+)+(?:[、.．)）])?"
+    r"|[0-9]+[、.．)）]"
+    r"|[A-Za-z][、.]"
+    r")\s*"
+)
+
 # Successor tags for ``w:settings`` children; the OOXML sequence is fixed and
 # Word tolerates violations while stricter consumers may not.
 SETTINGS_AFTER_DISPLAY_BACKGROUND_SHAPE = (
@@ -809,6 +822,7 @@ class MarkdownDocxConverter:
         gray_background: bool,
         cover: bool,
         toc: bool,
+        multi_level_headings: bool,
     ) -> None:
         self.markdown_text = markdown_text
         self.source_dir = source_dir
@@ -817,6 +831,8 @@ class MarkdownDocxConverter:
         self.gray_background = gray_background
         self.cover = cover
         self.toc = toc
+        self.multi_level_headings = multi_level_headings
+        self.heading_num_id: int | None = None
         self.text_color = "000000" if gray_background else "1F2937"
         self.page_color = "E7E6E6" if gray_background else None
         self.table_header_color = "BFBFBF" if gray_background else color
@@ -932,6 +948,9 @@ class MarkdownDocxConverter:
         first_h1 = soup.find("h1")
         title = first_h1.get_text(" ", strip=True) if first_h1 else "未命名文档"
         self.document.core_properties.title = title
+
+        if self.multi_level_headings:
+            self._create_heading_numbering()
 
         if self.cover or self.toc:
             self._render_cover(title)
@@ -1104,6 +1123,32 @@ class MarkdownDocxConverter:
         if indent is not None:
             indent.set(qn("w:firstLineChars"), "200")
 
+    def _strip_heading_prefix(self, paragraph) -> None:
+        """Remove a leading numbering prefix from already-rendered heading runs."""
+        match = HEADING_NUMBER_PREFIX_PATTERN.match(paragraph.text)
+        if match is None or match.end() == 0:
+            return
+        remaining = match.end()
+        for run in paragraph.runs:
+            if remaining <= 0:
+                break
+            text = run.text
+            if not text:
+                continue
+            if len(text) <= remaining:
+                remaining -= len(text)
+                run.text = ""
+            else:
+                run.text = text[remaining:]
+                remaining = 0
+
+    def _apply_heading_numbering(self, paragraph, level: int) -> None:
+        if self.heading_num_id is None:
+            return
+        numPr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        numPr.get_or_add_ilvl().val = level - 1
+        numPr.get_or_add_numId().val = self.heading_num_id
+
     def _render_heading(self, node: Tag, level: int) -> None:
         paragraph = self.document.add_paragraph(style=f"Heading {level}")
         paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -1119,6 +1164,9 @@ class MarkdownDocxConverter:
                 font=self.heading_font,
             ),
         )
+        if self.multi_level_headings:
+            self._strip_heading_prefix(paragraph)
+            self._apply_heading_numbering(paragraph, level)
         heading_id = node.get("id") or slugify_heading(node.get_text(" ", strip=True), "-")
         bookmark_name = make_bookmark_name(heading_id)
         self._add_bookmark(paragraph, bookmark_name)
@@ -1262,6 +1310,57 @@ class MarkdownDocxConverter:
                 if current is None
                 else current + Inches(indent_inches)
             )
+
+    def _create_heading_numbering(self) -> None:
+        """Create a multilevel decimal list bound to the heading levels."""
+        numbering = self.document.part.numbering_part.element
+        abstract_ids = [
+            int(element.get(qn("w:abstractNumId")))
+            for element in numbering.findall(qn("w:abstractNum"))
+        ]
+        abstract_id = max(abstract_ids, default=-1) + 1
+
+        abstract = OxmlElement("w:abstractNum")
+        abstract.set(qn("w:abstractNumId"), str(abstract_id))
+        multi_level = OxmlElement("w:multiLevelType")
+        multi_level.set(qn("w:val"), "multilevel")
+        abstract.append(multi_level)
+
+        for level in range(6):
+            lvl = OxmlElement("w:lvl")
+            lvl.set(qn("w:ilvl"), str(level))
+
+            start = OxmlElement("w:start")
+            start.set(qn("w:val"), "1")
+            lvl.append(start)
+
+            number_format = OxmlElement("w:numFmt")
+            number_format.set(qn("w:val"), "decimal")
+            lvl.append(number_format)
+
+            suffix = OxmlElement("w:suff")
+            suffix.set(qn("w:val"), "space")
+            lvl.append(suffix)
+
+            level_text = OxmlElement("w:lvlText")
+            level_text.set(
+                qn("w:val"),
+                ".".join(f"%{index}" for index in range(1, level + 2)) + ".",
+            )
+            lvl.append(level_text)
+
+            level_pPr = OxmlElement("w:pPr")
+            indent = OxmlElement("w:ind")
+            indent.set(qn("w:left"), "0")
+            indent.set(qn("w:firstLine"), "0")
+            level_pPr.append(indent)
+            lvl.append(level_pPr)
+
+            abstract.append(lvl)
+
+        numbering.insert_element_before(abstract, "w:num")
+        num = numbering.add_num(abstract_id)
+        self.heading_num_id = int(num.numId)
 
     def _new_numbering_instance(self, style_name: str, start: int) -> int:
         style = cast(ParagraphStyle, self.document.styles[style_name])
@@ -1960,6 +2059,7 @@ def markdown_to_word(
     overwrite: bool = False,
     cover: bool = False,
     toc: bool = False,
+    multi_level_headings: bool = False,
 ) -> ConversionResult:
     """Convert one Markdown file or Markdown string into a DOCX document.
 
@@ -2027,6 +2127,7 @@ def markdown_to_word(
         gray_background=theme_name == "gray-background",
         cover=cover or toc,
         toc=toc,
+        multi_level_headings=multi_level_headings,
     )
     try:
         return converter.convert()
@@ -2644,6 +2745,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Add native Word TOC on page after cover; also adds cover.",
     )
     parser.add_argument(
+        "--multi-level-headings",
+        action="store_true",
+        help=(
+            "Number headings as 1., 1.1., 1.1.1. without indentation and "
+            "strip numbering prefixes embedded in heading text."
+        ),
+    )
+    parser.add_argument(
         "--mermaid",
         choices=("auto", "required", "skip"),
         default="auto",
@@ -2691,6 +2800,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             overwrite=arguments.overwrite,
             cover=arguments.cover,
             toc=arguments.toc,
+            multi_level_headings=arguments.multi_level_headings,
         )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)

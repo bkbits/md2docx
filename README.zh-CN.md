@@ -10,6 +10,7 @@
 - 支持直接传入 Markdown 字符串生成 Word 文档
 - 使用 `markdown-it-py` 解析（CommonMark + GFM 表格与删除线），嵌套列表与围栏符合 CommonMark 规则
 - 支持 H1-H6 标题，并映射为 Word 原生标题样式，重复标题自动去重
+- 可选多级标题编号（`--multi-level-headings`）：正文标题按 `1.`/`1.1.`/`1.1.1.` 不缩进编号，并删除标题文本自带的编号前缀；封面标题不编号、不删前缀
 - 支持粗体、斜体、删除线、行内代码，以及 HTML `<u>`、`<sub>`、`<sup>` 下划线与上下标
 - 支持有序列表、无序列表、嵌套列表和任务清单（复选框为 `■`/`□`，不依赖特殊符号字体），列表项内的引用、代码块、表格不会丢失
 - 支持 GFM 表格、表头主题色与交替行底色、表头居中、表体对齐、`0.5pt` 单线边框和列宽估算；单元格内的嵌套表格生成真实 Word 嵌套表
@@ -40,6 +41,7 @@ md2docx/
     ├── test_cli_media.py
     ├── test_code_blocks.py
     ├── test_document.py
+    ├── test_heading_numbering.py
     ├── test_images.py
     ├── test_internals.py
     ├── test_lists.py
@@ -148,6 +150,8 @@ python scripts/markdown_to_word.py \
 - 页面：A4
 - 标题字号：H1 `22pt`、H2 `18pt`、H3 `16pt`、H4 `14pt`、H5 `13pt`、H6 `12pt`；标题均左对齐
 
+`--multi-level-headings` 为正文标题建立 Word 多级列表：H1 至 H6 依次为 `1.`、`1.1.`、`1.1.1.`……，编号顶格不缩进；标题文本开头的常见编号（如 `1.1.3.`、`一、`、`（一）`、`第1章`、`A.`）会被删除，避免编号重复；封面标题保持原文且不参与编号。
+
 可用主题色：
 
 - `traditional-black`
@@ -166,6 +170,7 @@ python scripts/markdown_to_word.py \
 
 - `--cover`：使用首个 Markdown 一级标题作为封面标题，并附当前日期。
 - `--toc`：在封面下一页插入 Word 原生 TOC 字段；使用时自动包含封面。
+- `--multi-level-headings`：为正文标题添加多级编号并删除标题自带序号，封面标题除外；可与 `--cover`、`--toc` 组合。
 - Word 打开文档时会请求更新目录；也可在目录上右键选择“更新域”。
 
 ## Mermaid 处理模式
@@ -225,15 +230,16 @@ python -m pytest tests -q
 - `tests/test_tables.py`：表头识别、重复表头、表头居中与边距、表体对齐、字号、交替底色、列宽与最小值分配、行单元格数不一致、多行单元格、空表、单列、两层/三层嵌套与宽度约束、单元格空白规范化、大表格
 - `tests/test_images.py`：相对/上级/百分号编码/绝对/`file://` 路径、宽高限制、自然尺寸、alt 转描述、重复图去重、WebP 转 PNG、非法 base64、非法 MIME、缺图占位、远程禁用不访问网络、SVG 回退
 - `tests/test_document.py`：页面与样式、主题色、标题缩放、封面/目录、书签唯一、内链与外链、参数校验、overwrite、默认输出名、容器完整性、大代码块规模
+- `tests/test_heading_numbering.py`：多级编号定义（`1.`/`1.1.`/`1.1.1.`、不缩进）、标题前缀删除（多级数字、中文序号、章节、字母）、封面标题不编号、默认关闭、CLI 参数
 - `tests/test_themes_fonts.py`：九种主题与别名、hex 颜色、字体别名、字号边界、标题尺寸表、灰度主题黑色文本、标题 slug、书签名、图片扩展名、front matter 边界、纯函数
 - `tests/test_cli_media.py`：CLI 退出码、Mermaid 三模式与并发渲染（逐图调用次数、10 路并发上限、超时）、Mermaid 配置与环境变量、远程图片 16 MB 限制、任务清单字形
 - `tests/test_cli_extended.py`：`--help`、互斥参数、默认输出名、样式参数透传、cover+toc、overwrite、`--no-download-images`、错误与警告输出
 - `tests/test_robustness.py`：空/纯空白/仅 front matter 文档、BOM、CRLF、扩展名、幂等性与临时目录清理（含失败路径）、大型混合文档、计数器一致性、特殊字符、rels 完整性
-- `tests/test_internals.py`：Mermaid 命令优先级与 Chrome 探测、批次超时/缺失产出、嵌套表与前后文本、`section`/未知块回退、非法 `start`、列表样式缺失降级、列宽最小值、超链接空格与粗斜体、Pygments token 映射、SVG 转换成功与失败、真实子进程 CLI
+- `tests/test_internals.py`：Mermaid 命令优先级与 Chrome 探测、并发超时/缺失产出、嵌套表与前后文本、`section`/未知块回退、非法 `start`、列表样式缺失降级、列宽最小值、超链接空格与粗斜体、Pygments token 映射、SVG 转换成功与失败、真实子进程 CLI
 
 `tests/docx_helpers.py` 提供 `assert_document_integrity()`：校验 zip 容器、XML 可解析、`pStyle` 均在 `styles.xml`、`numId` 均在 `numbering.xml`、`r:id` 均有关系项、书签 start/end 成对、`docPr` id 唯一。所有含图片和表格的用例都跑这项检查。
 
-当前规模：**355 个用例，`scripts/markdown_to_word.py` 行覆盖 95%**（未覆盖主要是防御性分支与 `__main__` 子进程入口）。
+当前规模：**369 个用例，`scripts/markdown_to_word.py` 行覆盖 95%**（未覆盖主要是防御性分支与 `__main__` 子进程入口）。
 
 ## 转换验证
 
