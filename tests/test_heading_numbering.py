@@ -89,6 +89,8 @@ def test_heading_numbering_defines_decimal_levels_without_indent(convert):
         ("## 1.1 背景", "背景"),
         ("## 1.1. 背景", "背景"),
         ("## 1.1.1 背景", "背景"),
+        ("## 1 后端接入", "后端接入"),
+        ("## 12 授权", "授权"),
         ("## 1、背景", "背景"),
         ("## 一、背景", "背景"),
         ("## （一）背景", "背景"),
@@ -104,6 +106,13 @@ def test_heading_prefix_is_stripped(convert, heading, expected):
 
     assert heading_paragraph.text == expected
     assert _num_pr(heading_paragraph) is not None
+
+
+def test_year_like_heading_is_not_stripped(convert):
+    result = convert("## 2026 年规划\n\n正文\n", multi_level_headings=True)
+    heading = _heading_paragraphs(load(result.output_path))[0]
+
+    assert heading.text == "2026 年规划"
 
 
 def test_cover_heading_keeps_prefix_and_is_not_numbered(convert):

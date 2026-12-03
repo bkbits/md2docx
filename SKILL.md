@@ -83,7 +83,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 
 `--cover` 使用 Markdown 首个一级标题生成封面，并附当前日期。`--toc` 会在封面下一页插入 Word 原生目录字段；使用 `--toc` 时自动包含封面。
 
-`--multi-level-headings` 为正文标题添加不缩进的 Word 多级列表（`1.`、`1.1.`、`1.1.1.`……），并删除标题文本开头的常见编号（如 `1.1.3.`、`一、`、`（一）`、`第1章`、`A.`）。封面标题不参与编号，也不删除原文前缀。编号通过 Word 原生 `numbering.xml` 实现，目录与导航窗格会显示编号。
+`--multi-level-headings` 为正文标题添加不缩进的 Word 多级列表（`1.`、`1.1.`、`1.1.1.`……），并删除标题文本开头的常见编号（如 `1.1.3.`、`1 概述`、`一、`、`（一）`、`第1章`、`A.`）。封面标题不参与编号，也不删除原文前缀。编号通过 Word 原生 `numbering.xml` 实现，目录与导航窗格会显示编号。
 
 Python API 使用 `multi_level_headings=True` 启用同一行为，同样自动删除标题手写序号。调用方无需在转换前预处理 Markdown，也无需在生成后另写脚本修改 DOCX。
 

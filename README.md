@@ -150,7 +150,7 @@ Defaults:
 - Page: A4
 - Heading sizes: H1 `22pt`, H2 `18pt`, H3 `16pt`, H4 `14pt`, H5 `13pt`, H6 `12pt`; all headings are left-aligned
 
-`--multi-level-headings` creates a native Word multilevel list for body headings: H1 to H6 render as `1.`, `1.1.`, `1.1.1.`, and so on, flush left; common prefixes at the start of heading text (`1.1.3.`, `一、`, `（一）`, `第1章`, `A.`) are removed; the cover title keeps its text and is not numbered.
+`--multi-level-headings` creates a native Word multilevel list for body headings: H1 to H6 render as `1.`, `1.1.`, `1.1.1.`, and so on, flush left; common prefixes at the start of heading text (`1.1.3.`, `1 概述`, `一、`, `（一）`, `第1章`, `A.`) are removed; the cover title keeps its text and is not numbered.
 
 Available themes:
 
@@ -211,7 +211,7 @@ print(result.output_path)
 print(result.warnings)
 ```
 
-`multi_level_headings=True` strips handwritten numbering prefixes from heading text (`1.1.3.`, `一、`, `（一）`, `第1章`, `A.`). Do not pre-process the Markdown before conversion and do not post-process the DOCX to remove prefixes. The cover title is excluded from both numbering and prefix stripping.
+`multi_level_headings=True` strips handwritten numbering prefixes from heading text (`1.1.3.`, `1 概述`, `一、`, `（一）`, `第1章`, `A.`). Do not pre-process the Markdown before conversion and do not post-process the DOCX to remove prefixes. The cover title is excluded from both numbering and prefix stripping.
 
 The return value includes the output path, heading/paragraph/list/table/image/code-block counts, Mermaid and formula rendered/fallback counts, and warnings.
 
