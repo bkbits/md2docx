@@ -125,7 +125,7 @@ def test_maximum_font_size_document_is_valid(convert):
     [
         (12, [22, 18, 16, 14, 13, 12]),
         (16, [26, 22, 20, 18, 17, 16]),
-        (10, [22, 17, 15, 13, 12, 11]),
+        (10, [22, 18, 16, 14, 13, 12]),
     ],
 )
 def test_heading_scale(convert, base, expected):
@@ -173,10 +173,32 @@ def test_theme_font_is_applied_to_every_style(convert):
     result = convert("# 标题\n\n- 项目\n\n正文\n", font="Microsoft YaHei")
     document = load(result.output_path)
 
-    for style_name in ("Normal", "Heading 1", "List Bullet"):
+    for style_name in ("Normal", "List Bullet"):
         fonts = style_fonts(document, style_name)
         assert fonts["eastAsia"] == "Microsoft YaHei"
-        assert fonts["ascii"] == "Microsoft YaHei"
+        assert fonts["ascii"] == "Times New Roman"
+
+    heading_fonts = style_fonts(document, "Heading 1")
+    assert heading_fonts["eastAsia"] == "SimHei"
+    assert heading_fonts["ascii"] == "Times New Roman"
+
+
+def test_custom_heading_and_latin_fonts(convert):
+    result = convert(
+        "# 标题\n\n正文\n",
+        font="Microsoft YaHei",
+        heading_font="SimSun",
+        latin_font="Arial",
+    )
+    document = load(result.output_path)
+
+    normal_fonts = style_fonts(document, "Normal")
+    assert normal_fonts["eastAsia"] == "Microsoft YaHei"
+    assert normal_fonts["ascii"] == "Arial"
+
+    heading_fonts = style_fonts(document, "Heading 1")
+    assert heading_fonts["eastAsia"] == "SimSun"
+    assert heading_fonts["ascii"] == "Arial"
 
 
 def test_blend_hex_clamps_ratio():

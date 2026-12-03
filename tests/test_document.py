@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 
 import pytest
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
 
 from docx_helpers import (
     bookmarks,
@@ -42,10 +44,53 @@ def test_default_font_size_and_color(convert):
     document = load(result.output_path)
     normal = document.styles["Normal"]
 
-    assert normal.font.size.pt == 12
-    assert normal.font.name == "SimSun"
+    assert normal.font.size.pt == 9
+    assert normal.font.name == "Times New Roman"
     assert style_fonts(document, "Normal")["eastAsia"] == "SimSun"
+    assert style_fonts(document, "Normal")["ascii"] == "Times New Roman"
+    assert normal.paragraph_format.line_spacing == pytest.approx(1.5)
     assert str(normal.font.color.rgb) == "000000"
+
+
+def test_default_heading_font_and_line_spacing(convert):
+    result = convert("# 标题\n\n正文\n")
+    document = load(result.output_path)
+
+    for level in range(1, 7):
+        style = document.styles[f"Heading {level}"]
+        assert style_fonts(document, f"Heading {level}")["eastAsia"] == "SimHei"
+        assert style_fonts(document, f"Heading {level}")["ascii"] == "Times New Roman"
+        assert style.paragraph_format.line_spacing == pytest.approx(1.5)
+        assert style.paragraph_format.alignment == WD_ALIGN_PARAGRAPH.LEFT
+
+
+def test_heading_paragraphs_are_left_aligned(convert):
+    result = convert("# 标题一\n\n## 标题二\n\n正文\n")
+    document = load(result.output_path)
+
+    headings = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.style.name.startswith("Heading")
+    ]
+    assert headings
+    for paragraph in headings:
+        assert paragraph.alignment == WD_ALIGN_PARAGRAPH.LEFT
+
+
+def test_default_paragraph_first_line_indent(convert):
+    result = convert("正文\n")
+    document = load(result.output_path)
+    body = next(
+        paragraph for paragraph in document.paragraphs if paragraph.text == "正文"
+    )
+
+    indent = body.paragraph_format.first_line_indent
+    assert indent is not None
+    assert indent.pt == pytest.approx(18)
+    ind_element = body._p.pPr.find(qn("w:ind"))
+    assert ind_element is not None
+    assert ind_element.get(qn("w:firstLineChars")) == "200"
 
 
 def test_custom_font_size_and_theme(convert):
@@ -61,7 +106,8 @@ def test_custom_font_size_and_theme(convert):
     assert document.styles["Normal"].font.size.pt == 11
     assert heading.font.color.rgb is not None
     assert str(heading.font.color.rgb) == "2980B9"
-    assert style_fonts(document, "Heading 1")["eastAsia"] == "Microsoft YaHei"
+    assert style_fonts(document, "Normal")["eastAsia"] == "Microsoft YaHei"
+    assert style_fonts(document, "Heading 1")["eastAsia"] == "SimHei"
 
 
 def test_heading_sizes_scale_with_base_font(convert):
@@ -95,9 +141,9 @@ def test_cover_uses_first_heading_and_removes_it_from_body(convert):
     document = load(result.output_path)
 
     assert document.paragraphs[0].text == "文档标题"
-    assert re.search(
+    assert re.fullmatch(
         r"\d{4}年\d{2}月\d{2}日", document.paragraphs[1].text
-    ), "cover date missing"
+    ), "cover date should contain only the date"
     assert sum(1 for text in texts(result.output_path) if text == "文档标题") == 1
     assert document_xml(result.output_path).count('w:type="page"') == 1
     # h2 is promoted because the cover consumes the h1

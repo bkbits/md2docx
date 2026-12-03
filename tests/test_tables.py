@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
 
 from docx_helpers import (
     document_xml,
@@ -140,6 +142,72 @@ def test_column_widths_fill_page_width(convert):
     assert all(width >= 0.4 for width in widths)
 
 
+def test_table_is_centered_by_default(convert):
+    source = (
+        "| 列A | 列B |\n"
+        "| --- | --- |\n"
+        "| 1 | 2 |\n"
+    )
+    result = convert(source)
+
+    table = load(result.output_path).tables[0]
+    assert table.alignment == WD_TABLE_ALIGNMENT.CENTER
+
+    header, body = table.rows[0], table.rows[1]
+    for cell in header.cells:
+        paragraph = cell.paragraphs[0]
+        assert paragraph.alignment == WD_ALIGN_PARAGRAPH.CENTER
+        assert paragraph.paragraph_format.line_spacing == pytest.approx(1.0)
+        assert paragraph.paragraph_format.space_before.pt == pytest.approx(0.75)
+        assert paragraph.paragraph_format.space_after.pt == pytest.approx(0.75)
+        assert paragraph.runs[0].font.size.pt == 9
+    for cell in body.cells:
+        paragraph = cell.paragraphs[0]
+        assert paragraph.alignment == WD_ALIGN_PARAGRAPH.LEFT
+        assert paragraph.paragraph_format.line_spacing == pytest.approx(1.0)
+        assert paragraph.runs[0].font.size.pt == 9
+
+
+def test_table_border_spacing_and_cell_margins(convert):
+    source = "| h |\n| --- |\n| r1 |\n"
+    result = convert(source)
+
+    table = load(result.output_path).tables[0]
+    header_cell = table.rows[0].cells[0]
+    shading = header_cell._tc.tcPr.find(qn("w:shd"))
+    assert shading is not None
+    assert shading.get(qn("w:fill")) == "BFBFBF"
+    margins = header_cell._tc.tcPr.find(qn("w:tcMar"))
+    assert margins is not None
+    assert margins.find(qn("w:top")).get(qn("w:w")) == "70"
+    assert margins.find(qn("w:bottom")).get(qn("w:w")) == "70"
+    assert margins.find(qn("w:start")).get(qn("w:w")) == "108"
+    assert margins.find(qn("w:end")).get(qn("w:w")) == "108"
+    assert table.rows[1].cells[0]._tc.tcPr.find(qn("w:tcMar")) is None
+
+    borders = table._tbl.tblPr.find(qn("w:tblBorders"))
+    assert borders is not None
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        element = borders.find(qn(f"w:{edge}"))
+        assert element is not None
+        assert element.get(qn("w:val")) == "single"
+        assert element.get(qn("w:sz")) == "4"
+        assert element.get(qn("w:color")) == "auto"
+
+
+def test_table_header_stays_centered_with_alignment_syntax(convert):
+    source = (
+        "| 左 | 中 |\n"
+        "| :--- | ---: |\n"
+        "| 1 | 2 |\n"
+    )
+    result = convert(source)
+
+    table = load(result.output_path).tables[0]
+    for cell in table.rows[0].cells:
+        assert cell.paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER
+
+
 def test_table_cell_alignment(convert):
     source = (
         "| 左 | 中 | 右 |\n"
@@ -249,7 +317,7 @@ def test_three_level_nested_tables(convert):
     assert level3[0].rows[0].cells[0].text == "层3"
 
 
-def test_nested_table_font_is_smaller(convert):
+def test_nested_table_font_matches_body_size(convert):
     source = (
         "<table><tr><td>x"
         "<table><tr><td>inner</td></tr></table>"
@@ -262,7 +330,8 @@ def test_nested_table_font_is_smaller(convert):
 
     outer_size = outer_cell.paragraphs[0].runs[0].font.size.pt
     inner_size = inner_cell.paragraphs[0].runs[0].font.size.pt
-    assert inner_size < outer_size
+    assert outer_size == pytest.approx(9)
+    assert inner_size == pytest.approx(9)
 
 
 def test_large_table_structure(convert):

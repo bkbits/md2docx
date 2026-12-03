@@ -125,10 +125,10 @@ def _fake_command(monkeypatch, log_path: Path, fail_mode: str = "") -> None:
 def _call_count(log_path: Path) -> int:
     if not log_path.exists():
         return 0
-    return len(log_path.read_text(encoding="utf-8").splitlines())
+    return len(list(log_path.glob("*.log")))
 
 
-def test_mermaid_batch_uses_single_cli_call(convert, monkeypatch, tmp_path):
+def test_mermaid_uses_one_cli_call_per_diagram(convert, monkeypatch, tmp_path):
     log_path = tmp_path / "calls.log"
     _fake_command(monkeypatch, log_path)
     source = "".join(
@@ -139,14 +139,14 @@ def test_mermaid_batch_uses_single_cli_call(convert, monkeypatch, tmp_path):
 
     assert result.mermaid_rendered == 3
     assert result.images == 3
-    assert _call_count(log_path) == 1
+    assert _call_count(log_path) == 3
 
 
-def test_mermaid_falls_back_to_per_diagram_when_batch_fails(
+def test_mermaid_multiple_diagrams_fall_back_independently(
     tmp_path, monkeypatch
 ):
     log_path = tmp_path / "calls.log"
-    _fake_command(monkeypatch, log_path, fail_mode="batch")
+    _fake_command(monkeypatch, log_path, fail_mode="always")
     sources = "".join(
         f"```mermaid\ngraph TD\n  A{index} --> B{index}\n```\n\n"
         for index in range(1, 4)
@@ -157,9 +157,9 @@ def test_mermaid_falls_back_to_per_diagram_when_batch_fails(
         overwrite=True,
     )
 
-    assert result.mermaid_rendered == 3
-    assert result.mermaid_fallback == 0
-    assert _call_count(log_path) == 4  # 1 failed batch + 3 per-diagram retries
+    assert result.mermaid_rendered == 0
+    assert result.mermaid_fallback == 3
+    assert _call_count(log_path) == 3
 
 
 def test_mermaid_required_fails_when_cli_errors(convert, monkeypatch, tmp_path):
@@ -169,7 +169,7 @@ def test_mermaid_required_fails_when_cli_errors(convert, monkeypatch, tmp_path):
         convert("```mermaid\ngraph TD\n  A --> B\n```\n", mermaid_mode="required")
 
 
-def test_mermaid_source_containing_fence_skips_batch(convert, monkeypatch, tmp_path):
+def test_mermaid_source_containing_fence_renders(convert, monkeypatch, tmp_path):
     log_path = tmp_path / "calls.log"
     _fake_command(monkeypatch, log_path)
     source = "````mermaid\ngraph TD\n  A --> B\n```\n````\n"
@@ -390,6 +390,10 @@ def test_mermaid_auto_mode_writes_configs(tmp_path, monkeypatch):
     config = json.loads(renderer.config_path.read_text(encoding="utf-8"))
     assert config["theme"] == "base"
     assert config["themeVariables"]["primaryBorderColor"] == "#2980B9"
+    assert config["themeVariables"]["fontSize"] == "15px"
+    assert config["flowchart"]["nodeSpacing"] == 30
+    assert config["flowchart"]["rankSpacing"] == 30
+    assert config["sequence"]["actorMargin"] == 30
     puppeteer = json.loads(renderer.puppeteer_path.read_text(encoding="utf-8"))
     assert puppeteer["headless"] is True
 

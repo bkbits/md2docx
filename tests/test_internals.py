@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -106,7 +108,37 @@ def test_mermaid_timeout_required_raises(monkeypatch, tmp_path):
         renderer.render("graph TD\n A --> B", 1)
 
 
-def test_mermaid_batch_timeout_falls_back_to_per_diagram(monkeypatch, tmp_path):
+def test_mermaid_render_all_uses_up_to_ten_workers(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        MermaidRenderer, "_find_command", staticmethod(lambda: ["mmdc"])
+    )
+    renderer = _renderer(tmp_path, mode="auto", timeout=3)
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    def fake_render(source: str, index: int):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.1)
+        with lock:
+            active -= 1
+        return None, f"warning {index}"
+
+    monkeypatch.setattr(renderer, "render", fake_render)
+
+    results = renderer.render_all([f"diagram-{index}" for index in range(14)])
+
+    assert len(results) == 14
+    assert peak == 10
+    assert [warning for _, warning in results] == [
+        f"warning {index}" for index in range(1, 15)
+    ]
+
+
+def test_mermaid_concurrent_timeouts_return_warnings(monkeypatch, tmp_path):
     monkeypatch.setattr(
         MermaidRenderer, "_find_command", staticmethod(lambda: ["mmdc"])
     )
@@ -126,7 +158,7 @@ def test_mermaid_batch_timeout_falls_back_to_per_diagram(monkeypatch, tmp_path):
     assert all("timed out" in warning for _, warning in results)
 
 
-def test_mermaid_batch_missing_output_falls_back(monkeypatch, tmp_path):
+def test_mermaid_concurrent_missing_output_returns_warnings(monkeypatch, tmp_path):
     monkeypatch.setattr(
         MermaidRenderer, "_find_command", staticmethod(lambda: ["mmdc"])
     )

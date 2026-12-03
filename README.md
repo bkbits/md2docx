@@ -12,12 +12,12 @@
 - Supports H1-H6 headings mapped to native Word heading styles, with automatic de-duplication of repeated headings
 - Supports bold, italic, strikethrough, and inline code, plus HTML `<u>`, `<sub>`, and `<sup>` underline and sub/superscript
 - Supports ordered, unordered, and nested lists plus task lists (checkboxes use `■`/`□`, so no special symbol font is required); blockquotes, code blocks, and tables inside list items are preserved
-- Supports GFM tables with themed header rows, zebra striping, and column-width estimation; tables nested inside cells become real Word nested tables
+- Supports GFM tables with themed header rows, centered headers, left-aligned body cells, zebra striping, `0.5pt` borders, and column-width estimation; tables nested inside cells become real Word nested tables
 - Supports blockquotes, horizontal rules, footnotes (with clickable references and backlinks), and internal/external links
 - Supports fenced code blocks with Pygments syntax highlighting (monochrome under the `gray-background` theme); whole-block lexing keeps highlighting consistent across multi-line strings and comments; the fence language only selects the lexer and is never written as a `TEXT`, `RUST`, or similar label paragraph
 - Code blocks use a single paragraph with in-paragraph line breaks: `document.xml` for 200 lines of code drops from about 470 KB to about 125 KB
 - Supports local images, `file://` images, remote images, Base64 images, and SVG conversion
-- Renders Mermaid diagrams to PNG and embeds them; multiple diagrams share one CLI invocation (and one browser), falling back to per-diagram retries on failure
+- Renders Mermaid diagrams to PNG and embeds them; each diagram runs as its own CLI process with up to 10 concurrent workers, and a failing diagram falls back independently
 - Supports inline and block LaTeX formulas; preserves the source when rendering is unavailable
 - Formula detection happens during lexing, so inline code, indented code blocks, fenced code blocks, and currency amounts are not misparsed
 - Ignores YAML front matter and HTML comments
@@ -102,16 +102,20 @@ python scripts/markdown_to_word.py \
   --output output.docx
 ```
 
-Set the theme color, font, and base font size:
+Set the theme color, fonts, and base font size:
 
 ```bash
 python scripts/markdown_to_word.py \
   --color professional-green \
   --font 'Microsoft YaHei' \
+  --heading-font '黑体' \
+  --latin-font 'Arial' \
   --font-size 11 \
   --markdown-file document.md \
   --output document.docx
 ```
+
+`--font`, `--heading-font`, and `--latin-font` control body Chinese, heading Chinese, and non-Chinese text respectively; `--font-size` sets the base size for body text and tables.
 
 Require every Mermaid diagram to render:
 
@@ -129,23 +133,20 @@ python scripts/markdown_to_word.py \
   --output document.docx   --no-download-images
 ```
 
-Default conversion when no extra options are needed:
-
-```bash
-python scripts/markdown_to_word.py \
-  --markdown-file <source-name>.md \
-  --output <source-name>.docx
-```
-
 ## Styling options
 
 Defaults:
 
 - Theme: `gray-background` - light gray page background, black text, images and Mermaid diagrams keep their colors
-- Font: `宋体` (`SimSun` inside the DOCX)
-- Base body font size: `12pt`
+- Body font: Chinese `宋体` (`SimSun` inside the DOCX), Latin letters and digits `Times New Roman`
+- Heading font: Chinese `黑体` (`SimHei` inside the DOCX), Latin letters and digits `Times New Roman`
+- Base body font size: `9pt` (小五); table text is also `9pt`
+- Line spacing: `1.5` (body, headings, lists); single line spacing inside table cells
+- Body paragraphs: first line indented by two characters (`2 ×` body font size, Word shows "2 characters")
+- Tables: centered; header row centered, bold and filled with the theme color (`BFBFBF` under `gray-background`) with `3.5pt` top/bottom cell padding; body cells left-aligned (explicit alignment syntax wins) with `F7F9FB` banding; `0.5pt` single borders; cells vertically centered
+- Images: centered
 - Page: A4
-- Heading sizes: H1 `22pt`, H2 `18pt`, H3 `16pt`, H4 `14pt`, H5 `13pt`, H6 `12pt`
+- Heading sizes: H1 `22pt`, H2 `18pt`, H3 `16pt`, H4 `14pt`, H5 `13pt`, H6 `12pt`; all headings are left-aligned
 
 Available themes:
 
@@ -163,7 +164,7 @@ Available themes:
 
 ## Cover page and table of contents
 
-- `--cover`: uses the first level-1 Markdown heading as the cover title and adds the current date and time.
+- `--cover`: uses the first level-1 Markdown heading as the cover title and adds the current date.
 - `--toc`: inserts a native Word TOC field on the page after the cover; implies a cover.
 - Word asks to update fields when the document opens; you can also right-click the TOC and choose "Update Field".
 
@@ -171,9 +172,11 @@ Available themes:
 
 - `auto`: default mode. Embeds a PNG when a renderer is available; otherwise keeps the Mermaid source and emits a warning.
 - `required`: fails the conversion if any Mermaid diagram cannot be rendered; recommended for formal technical documents.
-- `skip`: does not attempt to render Mermaid and keeps the source.
+- `skip`: does not attempt to render Mermaid and keeps the source. Use it only for quick layout checks; never ship a document produced with `skip`.
 
 The script probes the global `mmdc`, then `bunx --bun @mermaid-js/mermaid-cli`, then `npx --yes @mermaid-js/mermaid-cli`. The first `bunx` or `npx` run may need network access to download packages.
+
+Mermaid runs with a compact layout: theme font size `15px`, flowchart node/rank spacing `30`, node padding `6`, diagram padding `4`, tightened sequence and gantt spacing.
 
 ## Python API
 
@@ -189,7 +192,9 @@ result = markdown_to_word(
     output_path=Path('document.docx'),
     color='gray-background',
     font='宋体',
-    font_size=12,
+    font_size=9,
+    heading_font='黑体',
+    latin_font='Times New Roman',
     mermaid_mode='auto',
     overwrite=True,
     cover=True,
@@ -217,18 +222,18 @@ Coverage:
 - `tests/test_lists.py`: 2/3/4-space nesting and level-style caps, numbering restarts and `start`, blockquotes/code/images/formulas inside list items, task lists, lists inside blockquotes, trailing newlines
 - `tests/test_blocks.py`: HTML comments, front matter, H1-H6 and font sizes, duplicate-heading bookmarks, blockquotes, horizontal rules, footnote separator and anchor closure, inline formatting, headings with soft line breaks, dead anchors, `javascript:` links, special characters in external links
 - `tests/test_code_blocks.py`: unknown languages, untagged and `~` fences, info strings, entity and tab preservation, long lines and blocks, fallback without Pygments, paragraph-count and size limits
-- `tests/test_tables.py`: header detection, repeated headers, zebra striping, column-width and minimum-width allocation, rows with mismatched cell counts, multi-line cells, empty tables, single columns, two- and three-level nesting with width constraints, cell whitespace normalization, large tables
+- `tests/test_tables.py`: header detection, repeated headers, header centering and padding, body alignment, font size, zebra striping, column-width and minimum-width allocation, rows with mismatched cell counts, multi-line cells, empty tables, single columns, two- and three-level nesting with width constraints, cell whitespace normalization, large tables
 - `tests/test_images.py`: relative/parent/percent-encoded/absolute/`file://` paths, width and height limits, natural size, alt text as description, duplicate-image deduplication, WebP to PNG, invalid base64, invalid MIME, missing-image placeholders, no network access when downloads are disabled, SVG fallback
 - `tests/test_document.py`: page and styles, theme colors, heading scaling, cover/TOC, unique bookmarks, internal and external links, argument validation, overwrite, default output name, container integrity, large code-block size
 - `tests/test_themes_fonts.py`: nine themes and aliases, hex colors, font aliases, font-size bounds, heading size table, black text under the gray theme, heading slugs, bookmark names, image extensions, front-matter boundaries, pure functions
-- `tests/test_cli_media.py`: CLI exit codes, the three Mermaid modes and batch rendering (invocation counts, batch-failure fallback, timeouts), Mermaid config and environment variables, 16 MB remote-image limit, task-list glyphs
+- `tests/test_cli_media.py`: CLI exit codes, the three Mermaid modes and concurrent rendering (per-diagram invocation counts, 10-worker cap, timeouts), Mermaid config and environment variables, 16 MB remote-image limit, task-list glyphs
 - `tests/test_cli_extended.py`: `--help`, mutually exclusive arguments, default output name, style option passthrough, cover+toc, overwrite, `--no-download-images`, error and warning output
 - `tests/test_robustness.py`: empty/whitespace-only/front-matter-only documents, BOM, CRLF, extensions, idempotence and temp-directory cleanup (including failure paths), large mixed documents, counter consistency, special characters, rels integrity
-- `tests/test_internals.py`: Mermaid command priority and Chrome detection, batch timeout/missing output, nested tables with surrounding text, `section`/unknown-block fallback, invalid `start`, fallback for missing list styles, minimum column widths, spaces and bold/italic in hyperlinks, Pygments token mapping, SVG conversion success and failure, real subprocess CLI
+- `tests/test_internals.py`: Mermaid command priority and Chrome detection, concurrent timeout/missing output, nested tables with surrounding text, `section`/unknown-block fallback, invalid `start`, fallback for missing list styles, minimum column widths, spaces and bold/italic in hyperlinks, Pygments token mapping, SVG conversion success and failure, real subprocess CLI
 
 `tests/docx_helpers.py` provides `assert_document_integrity()`: it validates the zip container, XML parsing, that every `pStyle` exists in `styles.xml`, every `numId` exists in `numbering.xml`, every `r:id` has a relationship, bookmark start/end pairs, and unique `docPr` ids. Every test involving images or tables runs this check.
 
-Current size: **347 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
+Current size: **355 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
 
 ## Verifying the output
 
@@ -261,7 +266,7 @@ unzip -t document.docx
 - Local images resolve relative to the Markdown file's directory; absolute paths and `file://` URIs are also supported.
 - YAML front matter at the top of the document (including `key: value` lines) is ignored so it does not leak into the body.
 - When Mermaid or LaTeX rendering fails, the source is preserved by default to avoid content loss.
-- `--font-size` sets the base body size; headings scale automatically by level.
+- `--font-size` sets the base body size; headings scale automatically by level and never drop below their default size.
 - Code blocks are no longer split into one paragraph per line; they use line breaks inside a single paragraph, so long blocks may paginate between lines.
 - Nested list indentation follows CommonMark: 3-4 spaces for ordered lists and 2 spaces for unordered lists.
 

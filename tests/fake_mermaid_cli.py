@@ -1,17 +1,16 @@
 """Stand-in for the mermaid CLI used by the test suite.
 
 Reads the same ``-i``/``-o`` arguments as ``mmdc`` and writes a tiny PNG.
-When the input is a Markdown file (batch mode) it emits ``-1``, ``-2`` files,
-mirroring the real CLI. Every invocation appends a line to ``calls.log`` so
-tests can assert how many processes were started.
+Every invocation appends a line to ``calls.log`` so tests can assert how many
+processes were started.
 """
 
 from __future__ import annotations
 
 import base64
 import os
-import re
 import sys
+import time
 from pathlib import Path
 
 PNG = base64.b64decode(
@@ -61,32 +60,16 @@ def main(argv: list[str]) -> int:
     source = Path(input_path)
     destination = Path(output_path)
     log_path = os.environ.get("FAKE_MERMAID_LOG")
-    if log_path:
-        log = Path(log_path)
-    else:
-        log = source.with_name("calls.log")
-    with log.open("a", encoding="utf-8") as handle:
-        handle.write(f"{input_path}\n")
+    log_dir = Path(log_path) if log_path else source.parent / "calls"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    (log_dir / f"call-{os.getpid()}-{time.time_ns()}.log").write_text(
+        f"{input_path}\n", encoding="utf-8"
+    )
 
     fail_mode = os.environ.get("FAKE_MERMAID_FAIL", "")
-    is_markdown = source.suffix.lower() in {".md", ".markdown"}
-    if fail_mode == "batch" and is_markdown:
-        print("fake mmdc: batch failure requested", file=sys.stderr)
-        return 1
     if fail_mode == "always":
         print("fake mmdc: failure requested", file=sys.stderr)
         return 1
-
-    if is_markdown:
-        text = source.read_text(encoding="utf-8")
-        count = len(re.findall(r"^```mermaid\s*$", text, re.MULTILINE))
-        if count == 0:
-            print("fake mmdc: no diagrams found", file=sys.stderr)
-            return 1
-        for index in range(1, count + 1):
-            candidate = destination.with_name(f"{destination.stem}-{index}{destination.suffix}")
-            candidate.write_bytes(PNG)
-        return 0
 
     destination.write_bytes(PNG)
     return 0

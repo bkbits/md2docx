@@ -31,6 +31,7 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -118,10 +119,22 @@ FONT_ALIASES = {
     "simsun (宋体)": "SimSun",
     "宋体": "SimSun",
     "simsun": "SimSun",
+    "simhei (黑体)": "SimHei",
+    "黑体": "SimHei",
+    "simhei": "SimHei",
     "microsoft yahei (微软雅黑)": "Microsoft YaHei",
     "微软雅黑": "Microsoft YaHei",
     "microsoft yahei": "Microsoft YaHei",
+    "times new roman": "Times New Roman",
 }
+
+DEFAULT_BODY_FONT = "宋体"
+DEFAULT_HEADING_FONT = "黑体"
+DEFAULT_LATIN_FONT = "Times New Roman"
+DEFAULT_FONT_SIZE = 9  # 小五
+DEFAULT_LINE_SPACING = 1.5
+HEADER_CELL_MARGIN_TB = 70  # twips, 3.5pt top/bottom padding on header cells
+DEFAULT_CELL_MARGIN_LR = 108  # twips, Word's default 0.19cm left/right cell margin
 
 SUPPORTED_FILE_EXTENSIONS = {".md", ".markdown", ".txt"}
 A4_WIDTH_INCHES = 8.2677
@@ -131,6 +144,9 @@ MAX_IMAGE_WIDTH_INCHES = A4_WIDTH_INCHES - (2 * PAGE_MARGIN_INCHES)
 MAX_IMAGE_HEIGHT_INCHES = A4_HEIGHT_INCHES - (2 * PAGE_MARGIN_INCHES) - 0.35
 REMOTE_IMAGE_TIMEOUT_SECONDS = 20
 MAX_REMOTE_IMAGE_BYTES = 16 * 1024 * 1024
+# Each Mermaid diagram is rendered by its own CLI process; cap the number of
+# processes running at the same time to keep memory and CPU usage bounded.
+MERMAID_MAX_WORKERS = 10
 
 # Successor tags for ``w:settings`` children; the OOXML sequence is fixed and
 # Word tolerates violations while stricter consumers may not.
@@ -481,6 +497,7 @@ class InlineStyle:
     color: str | None = None
     size: float | None = None
     font: str | None = None
+    latin_font: str | None = None
 
 
 @dataclass
@@ -567,13 +584,12 @@ class MermaidRenderer:
         mermaid_config = {
             "theme": "base",
             "securityLevel": "loose",
-            "flowchart": {"htmlLabels": True, "useMaxWidth": True},
-            "sequence": {"useMaxWidth": True, "wrap": True},
             "themeVariables": {
                 "fontFamily": (
                     f'"{self.font}", "Noto Sans CJK SC", '
                     '"Source Han Sans SC", sans-serif'
                 ),
+                "fontSize": "15px",
                 "primaryColor": f"#{light_color}",
                 "primaryTextColor": "#1F2937",
                 "primaryBorderColor": f"#{self.color}",
@@ -596,6 +612,25 @@ class MermaidRenderer:
                 "noteBorderColor": "#D6B656",
                 "noteTextColor": "#1F2937",
             },
+            "flowchart": {
+                "htmlLabels": True,
+                "useMaxWidth": True,
+                "nodeSpacing": 30,
+                "rankSpacing": 30,
+                "padding": 6,
+                "diagramPadding": 4,
+            },
+            "sequence": {
+                "useMaxWidth": True,
+                "wrap": True,
+                "actorMargin": 30,
+                "boxMargin": 8,
+                "messageMargin": 20,
+                "noteMargin": 8,
+                "diagramMarginX": 10,
+                "diagramMarginY": 5,
+            },
+            "gantt": {"fontSize": 15, "barHeight": 18, "barGap": 3},
         }
         self.config_path.write_text(
             json.dumps(mermaid_config, ensure_ascii=False), encoding="utf-8"
@@ -680,7 +715,7 @@ class MermaidRenderer:
     def render_all(
         self, sources: Sequence[str]
     ) -> list[tuple[Path | None, str | None]]:
-        """Render every diagram, batching them into one CLI call when possible."""
+        """Render diagrams concurrently, one CLI process per diagram."""
         if not sources:
             return []
         if self.mode == "skip":
@@ -691,67 +726,17 @@ class MermaidRenderer:
             )
             return [(None, message) for _ in sources]
 
-        batched = self._render_batch(sources)
-        if batched is not None:
-            return batched
-        return [self.render(source, index + 1) for index, source in enumerate(sources)]
-
-    def _render_batch(
-        self, sources: Sequence[str]
-    ) -> list[tuple[Path | None, str | None]] | None:
-        """One CLI call for all diagrams; ``None`` means fall back per diagram."""
-        if any("```" in source for source in sources):
-            return None
-
-        batch_input = self.work_dir / "mermaid-batch.md"
-        batch_output = self.work_dir / "mermaid-batch.png"
-        blocks = "\n\n".join(
-            f"```mermaid\n{source.strip()}\n```" for source in sources
-        )
-        batch_input.write_text(blocks + "\n", encoding="utf-8")
-
-        command = [
-            *self.command,
-            "-i",
-            str(batch_input),
-            "-o",
-            str(batch_output),
-            "-e",
-            "png",
-            "-b",
-            "white",
-            "-s",
-            "2",
-            "--size",
-            "1400",
-            "-c",
-            str(self.config_path),
-            "-p",
-            str(self.puppeteer_path),
-            "-q",
-        ]
-        try:
-            process = subprocess.run(
-                command,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout_seconds * max(1, len(sources)),
-                env=self._environment(),
+        worker_count = min(MERMAID_MAX_WORKERS, len(sources))
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            return list(
+                executor.map(
+                    self.render,
+                    sources,
+                    range(1, len(sources) + 1),
+                )
             )
-        except subprocess.TimeoutExpired:
-            return None
 
-        if process.returncode != 0:
-            return None
 
-        results: list[tuple[Path | None, str | None]] = []
-        for index in range(1, len(sources) + 1):
-            candidate = batch_output.with_name(f"{batch_output.stem}-{index}.png")
-            if not candidate.exists():
-                return None
-            results.append((candidate, None))
-        return results
 
     def _environment(self) -> dict[str, str]:
         environment = os.environ.copy()
@@ -816,6 +801,8 @@ class MarkdownDocxConverter:
         color: str,
         font: str,
         font_size: float,
+        heading_font: str,
+        latin_font: str,
         mermaid_mode: str,
         mermaid_timeout: int,
         download_images: bool,
@@ -835,15 +822,17 @@ class MarkdownDocxConverter:
         self.table_header_color = "BFBFBF" if gray_background else color
         self.font = font
         self.font_size = font_size
+        self.heading_font = heading_font
+        self.latin_font = latin_font
         self.heading_sizes = {
             1: max(font_size + 10, 22),
-            2: max(font_size + 6, 17),
-            3: max(font_size + 4, 15),
-            4: max(font_size + 2, 13),
-            5: max(font_size + 1, 12),
-            6: max(font_size, 11),
+            2: max(font_size + 6, 18),
+            3: max(font_size + 4, 16),
+            4: max(font_size + 2, 14),
+            5: max(font_size + 1, 13),
+            6: max(font_size, 12),
         }
-        self.table_font_size = max(8.0, font_size - 1.0)
+        self.table_font_size = font_size
         self.download_images = download_images
         self.result = ConversionResult(output_path=output_path)
         self.document = Document()
@@ -888,21 +877,27 @@ class MarkdownDocxConverter:
             zoom.set(qn("w:percent"), "100")
 
         normal = cast(ParagraphStyle, self.document.styles["Normal"])
-        set_style_font(normal, self.font, self.font_size, self.text_color)
+        set_style_font(
+            normal, self.font, self.font_size, self.text_color,
+            latin_font=self.latin_font,
+        )
         normal.paragraph_format.space_after = Pt(max(4, self.font_size * 0.45))
-        normal.paragraph_format.line_spacing = 1.35
+        normal.paragraph_format.line_spacing = DEFAULT_LINE_SPACING
 
         for level, size in self.heading_sizes.items():
             style = cast(
                 ParagraphStyle, self.document.styles[f"Heading {level}"]
             )
-            set_style_font(style, self.font, size, self.color, bold=True)
+            set_style_font(
+                style, self.heading_font, size, self.color, bold=True,
+                latin_font=self.latin_font,
+            )
             style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
             style.paragraph_format.keep_with_next = True
             style.paragraph_format.keep_together = True
             style.paragraph_format.space_before = Pt(14 if level <= 2 else 10)
             style.paragraph_format.space_after = Pt(6)
-            style.paragraph_format.line_spacing = 1.15
+            style.paragraph_format.line_spacing = DEFAULT_LINE_SPACING
 
         for style_name in (
             "List Bullet",
@@ -916,9 +911,12 @@ class MarkdownDocxConverter:
                 style = cast(ParagraphStyle, self.document.styles[style_name])
             except KeyError:
                 continue
-            set_style_font(style, self.font, self.font_size, self.text_color)
+            set_style_font(
+                style, self.font, self.font_size, self.text_color,
+                latin_font=self.latin_font,
+            )
             style.paragraph_format.space_after = Pt(3)
-            style.paragraph_format.line_spacing = 1.25
+            style.paragraph_format.line_spacing = DEFAULT_LINE_SPACING
 
         self.document.core_properties.author = "Markdown to Word Python Converter"
         self.document.core_properties.subject = "Converted from Markdown"
@@ -970,16 +968,28 @@ class MarkdownDocxConverter:
         paragraph.paragraph_format.space_before = Pt(210)
         paragraph.paragraph_format.space_after = Pt(24)
         run = paragraph.add_run(title)
-        apply_run_font(run, self.font, max(self.font_size + 16, 28), self.text_color)
+        apply_run_font(
+            run,
+            self.heading_font,
+            max(self.font_size + 16, 28),
+            self.text_color,
+            latin_font=self.latin_font,
+        )
         run.bold = True
 
         date_paragraph = self.document.add_paragraph()
         date_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
         date_paragraph.paragraph_format.space_after = Pt(0)
         date_run = date_paragraph.add_run(
-            datetime.now().strftime("%Y年%m月%d日 %H:%M")
+            datetime.now().strftime("%Y年%m月%d日")
         )
-        apply_run_font(date_run, self.font, self.font_size + 1, self.text_color)
+        apply_run_font(
+            date_run,
+            self.font,
+            self.font_size + 1,
+            self.text_color,
+            latin_font=self.latin_font,
+        )
         self._add_page_break()
 
     def _render_toc(self) -> None:
@@ -987,7 +997,13 @@ class MarkdownDocxConverter:
         heading.alignment = WD_ALIGN_PARAGRAPH.LEFT
         heading.paragraph_format.space_after = Pt(18)
         run = heading.add_run("目录")
-        apply_run_font(run, self.font, max(self.font_size + 6, 18), self.text_color)
+        apply_run_font(
+            run,
+            self.heading_font,
+            max(self.font_size + 6, 18),
+            self.text_color,
+            latin_font=self.latin_font,
+        )
         run.bold = True
 
         paragraph = self.document.add_paragraph()
@@ -1013,7 +1029,13 @@ class MarkdownDocxConverter:
         paragraph = self.document.add_paragraph()
         paragraph.add_run().add_break(WD_BREAK.PAGE)
 
-    def _render_block(self, node, *, quote: bool = False) -> None:
+    def _render_block(
+        self,
+        node,
+        *,
+        quote: bool = False,
+        indent_first_line: bool = True,
+    ) -> None:
         if isinstance(node, Comment):
             return
         if isinstance(node, NavigableString):
@@ -1022,6 +1044,8 @@ class MarkdownDocxConverter:
                 paragraph = self.document.add_paragraph()
                 if quote:
                     self._style_blockquote(paragraph)
+                elif indent_first_line:
+                    self._apply_first_line_indent(paragraph)
                 self._add_text(paragraph, text, InlineStyle())
                 self.result.paragraphs += 1
             return
@@ -1032,7 +1056,9 @@ class MarkdownDocxConverter:
         if re.fullmatch(r"h[1-6]", name):
             self._render_heading(node, int(name[1]))
         elif name == "p":
-            self._render_paragraph(node, quote=quote)
+            self._render_paragraph(
+                node, quote=quote, indent_first_line=indent_first_line
+            )
         elif name in {"ul", "ol"}:
             self._render_list(node, depth=0)
         elif name == "blockquote":
@@ -1042,7 +1068,7 @@ class MarkdownDocxConverter:
                 if isinstance(child, Tag) and child.name in {"ul", "ol"}:
                     self._render_list(child, depth=0, quote=True)
                 else:
-                    self._render_block(child, quote=True)
+                    self._render_block(child, quote=True, indent_first_line=False)
         elif name == "pre":
             self._render_preformatted(node)
         elif name == "table":
@@ -1059,13 +1085,24 @@ class MarkdownDocxConverter:
             self._render_footnotes(node)
         elif name in {"section", "article", "main", "div"}:
             for child in node.children:
-                self._render_block(child, quote=quote)
+                self._render_block(
+                    child, quote=quote, indent_first_line=indent_first_line
+                )
         else:
             text = node.get_text(" ", strip=True)
             if text:
                 paragraph = self.document.add_paragraph()
+                if indent_first_line and not quote:
+                    self._apply_first_line_indent(paragraph)
                 self._render_inline(node.children, paragraph, InlineStyle())
                 self.result.paragraphs += 1
+
+    def _apply_first_line_indent(self, paragraph) -> None:
+        """Indent the first line by two character widths."""
+        paragraph.paragraph_format.first_line_indent = Pt(self.font_size * 2)
+        indent = paragraph._p.pPr.find(qn("w:ind")) if paragraph._p.pPr is not None else None
+        if indent is not None:
+            indent.set(qn("w:firstLineChars"), "200")
 
     def _render_heading(self, node: Tag, level: int) -> None:
         paragraph = self.document.add_paragraph(style=f"Heading {level}")
@@ -1079,7 +1116,7 @@ class MarkdownDocxConverter:
                 bold=True,
                 color=self.color,
                 size=self.heading_sizes[level],
-                font=self.font,
+                font=self.heading_font,
             ),
         )
         heading_id = node.get("id") or slugify_heading(node.get_text(" ", strip=True), "-")
@@ -1088,10 +1125,18 @@ class MarkdownDocxConverter:
         self.bookmarks[heading_id] = bookmark_name
         self.result.headings += 1
 
-    def _render_paragraph(self, node: Tag, *, quote: bool = False) -> None:
+    def _render_paragraph(
+        self,
+        node: Tag,
+        *,
+        quote: bool = False,
+        indent_first_line: bool = True,
+    ) -> None:
         paragraph = self.document.add_paragraph()
         if quote:
             self._style_blockquote(paragraph)
+        elif indent_first_line:
+            self._apply_first_line_indent(paragraph)
         self._render_inline(node.children, paragraph, InlineStyle())
         paragraph.paragraph_format.widow_control = True
         self.result.paragraphs += 1
@@ -1209,7 +1254,7 @@ class MarkdownDocxConverter:
         self, node: Tag, indent_inches: float, quote: bool = False
     ) -> None:
         before = len(self.document.paragraphs)
-        self._render_block(node, quote=quote)
+        self._render_block(node, quote=quote, indent_first_line=False)
         for paragraph in self.document.paragraphs[before:]:
             current = paragraph.paragraph_format.left_indent
             paragraph.paragraph_format.left_indent = (
@@ -1363,9 +1408,9 @@ class MarkdownDocxConverter:
         parent = self.document if container is None else container
 
         table = parent.add_table(rows=len(html_rows), cols=column_count)
-        table.style = "Table Grid"
         table.alignment = WD_TABLE_ALIGNMENT.CENTER
         table.autofit = False
+        set_table_borders(table)
         widths = calculate_column_widths(html_rows, column_count, available_width)
 
         for row_index, html_row in enumerate(html_rows):
@@ -1375,20 +1420,31 @@ class MarkdownDocxConverter:
                 cell = word_row.cells[column_index]
                 cell.width = Inches(widths[column_index])
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-                set_cell_margins(cell, top=70, start=90, bottom=70, end=90)
                 paragraph = cell.paragraphs[0]
-                paragraph.paragraph_format.space_before = Pt(0)
-                paragraph.paragraph_format.space_after = Pt(0)
-                paragraph.paragraph_format.line_spacing = 1.15
+                paragraph.alignment = (
+                    WD_ALIGN_PARAGRAPH.CENTER
+                    if row_index < header_rows
+                    else WD_ALIGN_PARAGRAPH.LEFT
+                )
+                paragraph.paragraph_format.space_before = Pt(0.75)
+                paragraph.paragraph_format.space_after = Pt(0.75)
+                paragraph.paragraph_format.line_spacing = 1.0
                 if column_index < len(cells):
                     html_cell = cells[column_index]
                     self._render_table_cell(
                         html_cell, cell, paragraph, cell_font_size, widths[column_index]
                     )
                     alignment = get_html_alignment(html_cell)
-                    if alignment is not None:
+                    if alignment is not None and row_index >= header_rows:
                         paragraph.alignment = alignment
                 if row_index < header_rows:
+                    set_cell_margins(
+                        cell,
+                        top=HEADER_CELL_MARGIN_TB,
+                        start=DEFAULT_CELL_MARGIN_LR,
+                        bottom=HEADER_CELL_MARGIN_TB,
+                        end=DEFAULT_CELL_MARGIN_LR,
+                    )
                     set_cell_shading(cell, self.table_header_color)
                     for item in cell.paragraphs:
                         for run in item.runs:
@@ -1441,7 +1497,7 @@ class MarkdownDocxConverter:
                     child,
                     container=cell,
                     max_width=max(1.0, cell_width - 0.16),
-                    font_size=max(7.5, font_size - 0.5),
+                    font_size=font_size,
                 )
                 trailing = cell.paragraphs[-1] if cell.paragraphs else None
                 if trailing is not None and not trailing.text:
@@ -1491,9 +1547,10 @@ class MarkdownDocxConverter:
 
     def _add_cell_paragraph(self, cell):
         paragraph = cell.add_paragraph()
-        paragraph.paragraph_format.space_before = Pt(0)
-        paragraph.paragraph_format.space_after = Pt(0)
-        paragraph.paragraph_format.line_spacing = 1.15
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        paragraph.paragraph_format.space_before = Pt(0.75)
+        paragraph.paragraph_format.space_after = Pt(0.75)
+        paragraph.paragraph_format.line_spacing = 1.0
         return paragraph
 
     @staticmethod
@@ -1552,7 +1609,11 @@ class MarkdownDocxConverter:
         self._add_text(
             paragraph,
             latex,
-            InlineStyle(font="Cambria Math", size=self.font_size + 1),
+            InlineStyle(
+                font="Cambria Math",
+                latin_font="Cambria Math",
+                size=self.font_size + 1,
+            ),
         )
         self.result.formulas_fallback += 1
 
@@ -1624,14 +1685,18 @@ class MarkdownDocxConverter:
         if text == "":
             return None
         run = paragraph.add_run(text)
-        font_name = style.font or ("Consolas" if style.code else self.font)
+        font_name = style.font or self.font
+        if style.code:
+            latin_font = style.latin_font or "Consolas"
+        else:
+            latin_font = style.latin_font or self.latin_font
         font_size = style.size if style.size is not None else self.font_size
         font_color = (
             self.text_color
             if self.gray_background
             else style.color or self.text_color
         )
-        apply_run_font(run, font_name, font_size, font_color)
+        apply_run_font(run, font_name, font_size, font_color, latin_font=latin_font)
         run.bold = style.bold
         run.italic = style.italic
         run.font.strike = style.strike
@@ -1658,6 +1723,7 @@ class MarkdownDocxConverter:
                 anchor=bookmark,
                 color=self.color,
                 font=style.font or self.font,
+                latin_font=style.latin_font or self.latin_font,
                 size=style.size or self.font_size,
                 bold=style.bold,
                 italic=style.italic,
@@ -1669,6 +1735,7 @@ class MarkdownDocxConverter:
                 url=href,
                 color=self.color,
                 font=style.font or self.font,
+                latin_font=style.latin_font or self.latin_font,
                 size=style.size or self.font_size,
                 bold=style.bold,
                 italic=style.italic,
@@ -1707,7 +1774,12 @@ class MarkdownDocxConverter:
         self._add_text(
             paragraph,
             latex,
-            replace(parent_style, font="Cambria Math", italic=True),
+            replace(
+                parent_style,
+                font="Cambria Math",
+                latin_font="Cambria Math",
+                italic=True,
+            ),
         )
         self.result.formulas_fallback += 1
 
@@ -1875,8 +1947,10 @@ class MarkdownDocxConverter:
 def markdown_to_word(
     *,
     color: str = "gray-background",
-    font: str = "宋体",
-    font_size: float = 12,
+    font: str = DEFAULT_BODY_FONT,
+    font_size: float = DEFAULT_FONT_SIZE,
+    heading_font: str = DEFAULT_HEADING_FONT,
+    latin_font: str = DEFAULT_LATIN_FONT,
     markdown_file: str | Path | None = None,
     markdown_content: str | None = None,
     output_path: str | Path | None = None,
@@ -1891,6 +1965,8 @@ def markdown_to_word(
 
     Exactly one of ``markdown_file`` and ``markdown_content`` must be supplied.
     ``color`` accepts a website theme name or a CSS ``#RRGGBB`` value.
+    ``font`` is the East Asian body font, ``heading_font`` the East Asian
+    heading font, and ``latin_font`` the font for Latin letters and digits.
     """
 
     if (markdown_file is None) == (markdown_content is None):
@@ -1901,6 +1977,8 @@ def markdown_to_word(
     theme_name = resolve_theme_name(color)
     resolved_color = resolve_color(color)
     resolved_font = resolve_font(font)
+    resolved_heading_font = resolve_font(heading_font)
+    resolved_latin_font = resolve_font(latin_font)
     resolved_size = validate_font_size(font_size)
     if mermaid_mode not in {"auto", "required", "skip"}:
         raise ValueError("mermaid_mode must be auto, required, or skip")
@@ -1941,6 +2019,8 @@ def markdown_to_word(
         color=resolved_color,
         font=resolved_font,
         font_size=resolved_size,
+        heading_font=resolved_heading_font,
+        latin_font=resolved_latin_font,
         mermaid_mode=mermaid_mode,
         mermaid_timeout=mermaid_timeout,
         download_images=download_images,
@@ -2051,8 +2131,15 @@ def set_document_background(document, color: str) -> None:
         )
 
 
-def set_style_font(style, font: str, size: float, color: str, bold: bool = False) -> None:
-    style.font.name = font
+def set_style_font(
+    style,
+    font: str,
+    size: float,
+    color: str,
+    bold: bool = False,
+    latin_font: str | None = None,
+) -> None:
+    style.font.name = latin_font or font
     style.font.size = Pt(size)
     style.font.color.rgb = RGBColor.from_string(color)
     style.font.bold = bold
@@ -2062,12 +2149,22 @@ def set_style_font(style, font: str, size: float, color: str, bold: bool = False
     if rfonts is None:
         rfonts = OxmlElement("w:rFonts")
         rpr.insert(0, rfonts)
-    for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
-        rfonts.set(qn(f"w:{attribute}"), font)
+    latin = latin_font or font
+    rfonts.set(qn("w:ascii"), latin)
+    rfonts.set(qn("w:hAnsi"), latin)
+    rfonts.set(qn("w:eastAsia"), font)
+    rfonts.set(qn("w:cs"), font)
 
 
-def apply_run_font(run: Run, font: str, size: float, color: str) -> None:
-    run.font.name = font
+def apply_run_font(
+    run: Run,
+    font: str,
+    size: float,
+    color: str,
+    latin_font: str | None = None,
+) -> None:
+    latin = latin_font or font
+    run.font.name = latin
     run.font.size = Pt(size)
     run.font.color.rgb = RGBColor.from_string(color)
     rpr = run._element.get_or_add_rPr()
@@ -2075,8 +2172,10 @@ def apply_run_font(run: Run, font: str, size: float, color: str) -> None:
     if rfonts is None:
         rfonts = OxmlElement("w:rFonts")
         rpr.insert(0, rfonts)
-    for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
-        rfonts.set(qn(f"w:{attribute}"), font)
+    rfonts.set(qn("w:ascii"), latin)
+    rfonts.set(qn("w:hAnsi"), latin)
+    rfonts.set(qn("w:eastAsia"), font)
+    rfonts.set(qn("w:cs"), font)
 
 
 def set_run_shading(run: Run, fill: str) -> None:
@@ -2199,6 +2298,34 @@ def set_cell_shading(cell, fill: str) -> None:
     shading.set(qn("w:fill"), fill)
 
 
+def set_table_borders(
+    table, size: int = 4, color: str = "auto", space: int = 0
+) -> None:
+    """Draw single-line borders on every edge, matching Word's default table."""
+    tblpr = table._tbl.tblPr
+    borders = tblpr.find(qn("w:tblBorders"))
+    if borders is None:
+        borders = OxmlElement("w:tblBorders")
+        tblpr.insert_element_before(
+            borders,
+            "w:shd",
+            "w:tblLayout",
+            "w:tblCellMar",
+            "w:tblLook",
+            "w:tblCaption",
+            "w:tblDescription",
+        )
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        element = borders.find(qn(f"w:{edge}"))
+        if element is None:
+            element = OxmlElement(f"w:{edge}")
+            borders.append(element)
+        element.set(qn("w:val"), "single")
+        element.set(qn("w:sz"), str(size))
+        element.set(qn("w:space"), str(space))
+        element.set(qn("w:color"), color)
+
+
 def set_cell_margins(cell, top: int, start: int, bottom: int, end: int) -> None:
     tcpr = cell._tc.get_or_add_tcPr()
     margins = tcpr.first_child_found_in("w:tcMar")
@@ -2283,12 +2410,14 @@ def tag_classes(node: Tag) -> list[str]:
 def get_html_alignment(cell: Tag):
     style = str(cell.get("style") or "").lower()
     align = str(cell.get("align") or "").lower()
-    combined = f"{style};text-align:{align}"
-    if "text-align:center" in combined.replace(" ", ""):
+    combined = f"{style};text-align:{align}".replace(" ", "")
+    if "text-align:center" in combined:
         return WD_ALIGN_PARAGRAPH.CENTER
-    if "text-align:right" in combined.replace(" ", ""):
+    if "text-align:right" in combined:
         return WD_ALIGN_PARAGRAPH.RIGHT
-    return WD_ALIGN_PARAGRAPH.LEFT
+    if "text-align:left" in combined:
+        return WD_ALIGN_PARAGRAPH.LEFT
+    return None
 
 
 def add_hyperlink(
@@ -2299,6 +2428,7 @@ def add_hyperlink(
     anchor: str | None = None,
     color: str,
     font: str,
+    latin_font: str | None,
     size: float,
     bold: bool,
     italic: bool,
@@ -2316,8 +2446,11 @@ def add_hyperlink(
     run_element = OxmlElement("w:r")
     rpr = OxmlElement("w:rPr")
     rfonts = OxmlElement("w:rFonts")
-    for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
-        rfonts.set(qn(f"w:{attribute}"), font)
+    latin = latin_font or font
+    rfonts.set(qn("w:ascii"), latin)
+    rfonts.set(qn("w:hAnsi"), latin)
+    rfonts.set(qn("w:eastAsia"), font)
+    rfonts.set(qn("w:cs"), font)
     rpr.append(rfonts)
     color_element = OxmlElement("w:color")
     color_element.set(qn("w:val"), color)
@@ -2446,7 +2579,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  python markdown_to_word.py --markdown-file document.md\n"
             "  python markdown_to_word.py --color classic-blue "
-            "--font '宋体' --font-size 12 --markdown-file document.md\n"
+            "--font '宋体' --font-size 9 --markdown-file document.md\n"
             "  python markdown_to_word.py --color '#2980B9' --font Arial "
             "--font-size 11 --markdown-content '# Hello' --output hello.docx"
         ),
@@ -2472,23 +2605,38 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--font",
-        default="宋体",
+        default=DEFAULT_BODY_FONT,
         help=(
-            "Document font, e.g. 宋体, Microsoft YaHei, Arial, or Calibri "
-            "(default: 宋体)."
+            "East Asian body font, e.g. 宋体, 微软雅黑 (default: 宋体)."
+        ),
+    )
+    parser.add_argument(
+        "--heading-font",
+        default=DEFAULT_HEADING_FONT,
+        help="East Asian heading font (default: 黑体).",
+    )
+    parser.add_argument(
+        "--latin-font",
+        default=DEFAULT_LATIN_FONT,
+        help=(
+            "Font for Latin letters and digits "
+            f"(default: {DEFAULT_LATIN_FONT})."
         ),
     )
     parser.add_argument(
         "--font-size",
         type=float,
-        default=12,
-        help="Base font size in points (6-72, default: 12).",
+        default=DEFAULT_FONT_SIZE,
+        help=(
+            "Base body font size in points, 小五 is 9 "
+            f"(6-72, default: {DEFAULT_FONT_SIZE})."
+        ),
     )
     parser.add_argument("--output", type=Path, help="Output .docx path.")
     parser.add_argument(
         "--cover",
         action="store_true",
-        help="Add a cover using first level-1 heading and current date/time.",
+        help="Add a cover using first level-1 heading and current date.",
     )
     parser.add_argument(
         "--toc",
@@ -2501,7 +2649,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="auto",
         help=(
             "Mermaid handling: auto renders when mmdc/bunx/npx is available; "
-            "required fails on render errors; skip preserves source as code."
+            "required fails on render errors; skip preserves source as code "
+            "(layout debugging only, do not deliver)."
         ),
     )
     parser.add_argument(
@@ -2531,6 +2680,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             color=arguments.color,
             font=arguments.font,
             font_size=arguments.font_size,
+            heading_font=arguments.heading_font,
+            latin_font=arguments.latin_font,
             markdown_file=arguments.markdown_file,
             markdown_content=arguments.markdown_content,
             output_path=arguments.output,
