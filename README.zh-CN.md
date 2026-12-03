@@ -10,7 +10,7 @@
 - 支持直接传入 Markdown 字符串生成 Word 文档
 - 使用 `markdown-it-py` 解析（CommonMark + GFM 表格与删除线），嵌套列表与围栏符合 CommonMark 规则
 - 支持 H1-H6 标题，并映射为 Word 原生标题样式，重复标题自动去重
-- 可选多级标题编号（`--multi-level-headings`）：正文标题按 `1.`/`1.1.`/`1.1.1.` 不缩进编号，并删除标题文本自带的编号前缀；封面标题不编号、不删前缀
+- 可选多级标题编号（`--multi-level-headings`）：正文标题按 `1.`/`1.1.`/`1.1.1.` 不缩进编号，并自动删除标题文本自带的编号前缀（CLI 与 Python API 均生效）；封面标题不编号、不删前缀
 - 支持粗体、斜体、删除线、行内代码，以及 HTML `<u>`、`<sub>`、`<sup>` 下划线与上下标
 - 支持有序列表、无序列表、嵌套列表和任务清单（复选框为 `■`/`□`，不依赖特殊符号字体），列表项内的引用、代码块、表格不会丢失
 - 支持 GFM 表格、表头主题色与交替行底色、表头居中、表体对齐、`0.5pt` 单线边框和列宽估算；单元格内的嵌套表格生成真实 Word 嵌套表
@@ -204,11 +204,14 @@ result = markdown_to_word(
     overwrite=True,
     cover=True,
     toc=True,
+    multi_level_headings=True,
 )
 
 print(result.output_path)
 print(result.warnings)
 ```
+
+`multi_level_headings=True` 会自动删除标题开头的手写序号（如 `1.1.3.`、`一、`、`（一）`、`第1章`、`A.`），无需在调用前预处理 Markdown，也无需在生成后另写脚本修改 DOCX。封面标题不参与编号，也不删除前缀。
 
 返回值包含输出路径、标题数量、段落数量、列表数量、表格数量、图片数量、代码块数量、Mermaid 渲染与回退数量、公式渲染与回退数量，以及警告信息。
 

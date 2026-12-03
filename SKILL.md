@@ -85,6 +85,8 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 
 `--multi-level-headings` 为正文标题添加不缩进的 Word 多级列表（`1.`、`1.1.`、`1.1.1.`……），并删除标题文本开头的常见编号（如 `1.1.3.`、`一、`、`（一）`、`第1章`、`A.`）。封面标题不参与编号，也不删除原文前缀。编号通过 Word 原生 `numbering.xml` 实现，目录与导航窗格会显示编号。
 
+Python API 使用 `multi_level_headings=True` 启用同一行为，同样自动删除标题手写序号。调用方无需在转换前预处理 Markdown，也无需在生成后另写脚本修改 DOCX。
+
 ## 参数速查
 
 | 参数 | 默认值 | 说明 |
@@ -99,7 +101,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 | `--font-size` | `9` | 正文与表格基准字号（6-72pt） |
 | `--cover` | 关闭 | 生成封面 |
 | `--toc` | 关闭 | 插入目录字段，并自动启用封面 |
-| `--multi-level-headings` | 关闭 | 标题自动编号 `1.`/`1.1.`/`1.1.1.`（不缩进），删除标题自带编号前缀；封面标题除外 |
+| `--multi-level-headings` | 关闭 | 标题自动编号 `1.`/`1.1.`/`1.1.1.`（不缩进），自动删除标题自带编号前缀（CLI 与 Python API 均生效）；封面标题除外 |
 | `--mermaid` | `auto` | `auto` / `required` / `skip` |
 | `--mermaid-timeout` | `120` | 单张 Mermaid 渲染超时（秒） |
 | `--mermaid-max-height` | `7.5` | Mermaid 图最大高度（英寸，1-9.9） |
@@ -177,7 +179,7 @@ Mermaid CLI 与浏览器的检测顺序见上文“依赖”。首次调用需�
 
 脚本支持以下 Markdown 到 Word 映射：
 
-- H1-H6 到 Word 原生标题样式和内部书签（标题 id 由脚本生成，重复标题自动加序号）；`--multi-level-headings` 可添加 `1.`/`1.1.`/`1.1.1.` 多级编号并删除标题自带序号
+- H1-H6 到 Word 原生标题样式和内部书签（标题 id 由脚本生成，重复标题自动加序号）；`--multi-level-headings` 可添加 `1.`/`1.1.`/`1.1.1.` 多级编号并自动删除标题自带序号（Python API 传 `multi_level_headings=True` 同样生效）
 - 粗体、斜体、删除线、行内代码，以及 HTML `<u>`、`<sub>`、`<sup>` 下划线与上下标
 - 有序列表、无序列表、嵌套列表和任务清单（复选框使用 `■`/`□`，不依赖特殊符号字体；含列表项内的引用、代码块、表格等块内容）
 - GFM 表格、表头主题色与交替行底色、表头居中、表体对齐、`0.5pt` 单线边框和列宽估算；单元格内的嵌套表格会生成真实 Word 嵌套表，列宽不超出父单元格

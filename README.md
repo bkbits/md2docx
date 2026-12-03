@@ -10,7 +10,7 @@
 - Accepts a Markdown string directly
 - Parses with `markdown-it-py` (CommonMark plus GFM tables and strikethrough); nested lists and code fences follow CommonMark rules
 - Supports H1-H6 headings mapped to native Word heading styles, with automatic de-duplication of repeated headings
-- Optional multi-level heading numbering (`--multi-level-headings`): numbers body headings as `1.`/`1.1.`/`1.1.1.` without indentation and strips numbering prefixes embedded in heading text; the cover title is never numbered or stripped
+- Optional multi-level heading numbering (`--multi-level-headings`): numbers body headings as `1.`/`1.1.`/`1.1.1.` without indentation and automatically strips numbering prefixes embedded in heading text (both CLI and Python API); the cover title is never numbered or stripped
 - Supports bold, italic, strikethrough, and inline code, plus HTML `<u>`, `<sub>`, and `<sup>` underline and sub/superscript
 - Supports ordered, unordered, and nested lists plus task lists (checkboxes use `■`/`□`, so no special symbol font is required); blockquotes, code blocks, and tables inside list items are preserved
 - Supports GFM tables with themed header rows, centered headers, left-aligned body cells, zebra striping, `0.5pt` borders, and column-width estimation; tables nested inside cells become real Word nested tables
@@ -204,11 +204,14 @@ result = markdown_to_word(
     overwrite=True,
     cover=True,
     toc=True,
+    multi_level_headings=True,
 )
 
 print(result.output_path)
 print(result.warnings)
 ```
+
+`multi_level_headings=True` strips handwritten numbering prefixes from heading text (`1.1.3.`, `一、`, `（一）`, `第1章`, `A.`). Do not pre-process the Markdown before conversion and do not post-process the DOCX to remove prefixes. The cover title is excluded from both numbering and prefix stripping.
 
 The return value includes the output path, heading/paragraph/list/table/image/code-block counts, Mermaid and formula rendered/fallback counts, and warnings.
 
