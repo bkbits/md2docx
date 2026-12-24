@@ -33,22 +33,6 @@ md2docx/
 ├── scripts/
 │   └── markdown_to_word.py
 └── tests/
-    ├── conftest.py
-    ├── docx_helpers.py
-    ├── fake_mermaid_cli.py
-    ├── test_blocks.py
-    ├── test_cli_extended.py
-    ├── test_cli_media.py
-    ├── test_code_blocks.py
-    ├── test_document.py
-    ├── test_heading_numbering.py
-    ├── test_images.py
-    ├── test_internals.py
-    ├── test_lists.py
-    ├── test_math.py
-    ├── test_robustness.py
-    ├── test_tables.py
-    └── test_themes_fonts.py
 ```
 
 ## 依赖安装
@@ -215,56 +199,9 @@ print(result.warnings)
 
 返回值包含输出路径、标题数量、段落数量、列表数量、表格数量、图片数量、代码块数量、Mermaid 渲染与回退数量、公式渲染与回退数量，以及警告信息。
 
-## 回归测试
+## 不进行测试验证
 
-测试全部使用离线夹具，不依赖 Mermaid CLI、网络或 Word。需要 `pytest>=8`：
-
-```bash
-python -m pip install pytest
-python -m pytest tests -q
-```
-
-覆盖范围：
-
-- `tests/test_math.py`：货币金额、行内代码、缩进/围栏代码块中的 `$`、转义 `$`、行内/块级/列表/表格内公式、同公式缓存复用、渲染失败回退、跨行不匹配
-- `tests/test_lists.py`：2/3/4 空格嵌套与层级样式上限、编号重启与 `start`、列表项内的引用/代码/图片/公式、任务清单、引用内列表、尾随换行
-- `tests/test_blocks.py`：HTML 注释、front matter、H1-H6 与字号、重复标题书签、引用块、分隔线、脚注单分隔线与锚点闭合、行内格式、软换行标题、死锚点、`javascript:` 链接、外链特殊字符
-- `tests/test_code_blocks.py`：未知语言、无标签/`~` 围栏、info 参数、实体与制表符保留、长行/长块、Pygments 缺失回退、段落数与体积约束
-- `tests/test_tables.py`：表头识别、重复表头、表头居中与边距、表体对齐、字号、交替底色、列宽与最小值分配、行单元格数不一致、多行单元格、空表、单列、两层/三层嵌套与宽度约束、单元格空白规范化、大表格
-- `tests/test_images.py`：相对/上级/百分号编码/绝对/`file://` 路径、宽高限制、自然尺寸、alt 转描述、重复图去重、WebP 转 PNG、非法 base64、非法 MIME、缺图占位、远程禁用不访问网络、SVG 回退
-- `tests/test_document.py`：页面与样式、主题色、标题缩放、封面/目录、书签唯一、内链与外链、参数校验、overwrite、默认输出名、容器完整性、大代码块规模
-- `tests/test_heading_numbering.py`：多级编号定义（`1.`/`1.1.`/`1.1.1.`、不缩进）、标题前缀删除（多级数字、中文序号、章节、字母）、封面标题不编号、默认关闭、CLI 参数
-- `tests/test_themes_fonts.py`：九种主题与别名、hex 颜色、字体别名、字号边界、标题尺寸表、灰度主题黑色文本、标题 slug、书签名、图片扩展名、front matter 边界、纯函数
-- `tests/test_cli_media.py`：CLI 退出码、Mermaid 三模式与并发渲染（逐图调用次数、10 路并发上限、超时）、Mermaid 配置与环境变量、Mermaid 图高上限（默认 7.5in、自定义）、远程图片 16 MB 限制、任务清单字形
-- `tests/test_cli_extended.py`：`--help`、互斥参数、默认输出名、样式参数透传、cover+toc、overwrite、`--no-download-images`、错误与警告输出
-- `tests/test_robustness.py`：空/纯空白/仅 front matter 文档、BOM、CRLF、扩展名、幂等性与临时目录清理（含失败路径）、大型混合文档、计数器一致性、特殊字符、rels 完整性
-- `tests/test_internals.py`：Mermaid 命令优先级与 Chrome 探测、并发超时/缺失产出、嵌套表与前后文本、`section`/未知块回退、非法 `start`、列表样式缺失降级、列宽最小值、超链接空格与粗斜体、Pygments token 映射、SVG 转换成功与失败、真实子进程 CLI
-
-`tests/docx_helpers.py` 提供 `assert_document_integrity()`：校验 zip 容器、XML 可解析、`pStyle` 均在 `styles.xml`、`numId` 均在 `numbering.xml`、`r:id` 均有关系项、书签 start/end 成对、`docPr` id 唯一。所有含图片和表格的用例都跑这项检查。
-
-当前规模：**380 个用例，`scripts/markdown_to_word.py` 行覆盖 95%**（未覆盖主要是防御性分支与 `__main__` 子进程入口）。
-
-## 转换验证
-
-转换完成后，脚本会输出类似信息：
-
-```text
-Created: /path/to/document.docx
-Elements: 3 headings, 12 paragraphs, 5 list items, 1 tables, 2 images, 1 code blocks
-```
-
-建议至少检查以下内容：
-
-- 输出文件是否存在且扩展名为 `.docx`
-- 脚本是否报告 `Warning` 或 `Error`
-- 包含图片或 Mermaid 的文档中，`word/media/` 是否有对应媒体文件
-- 需要严格渲染 Mermaid 时，`Mermaid rendered` 数量是否符合源文件
-
-可以用 `unzip -t` 快速检查 DOCX 容器是否完整：
-
-```bash
-unzip -t document.docx
-```
+本技能只负责执行转换并报告脚本输出，不进行测试验证：不校验 DOCX 容器与 OOXML，不检查产出文件的媒体数量，不导出 PDF 抽查页面，也不运行任何回归测试。
 
 ## 注意事项
 

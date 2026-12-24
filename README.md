@@ -33,22 +33,6 @@ md2docx/
 ├── scripts/
 │   └── markdown_to_word.py
 └── tests/
-    ├── conftest.py
-    ├── docx_helpers.py
-    ├── fake_mermaid_cli.py
-    ├── test_blocks.py
-    ├── test_cli_extended.py
-    ├── test_cli_media.py
-    ├── test_code_blocks.py
-    ├── test_document.py
-    ├── test_heading_numbering.py
-    ├── test_images.py
-    ├── test_internals.py
-    ├── test_lists.py
-    ├── test_math.py
-    ├── test_robustness.py
-    ├── test_tables.py
-    └── test_themes_fonts.py
 ```
 
 ## Dependencies
@@ -215,56 +199,9 @@ print(result.warnings)
 
 The return value includes the output path, heading/paragraph/list/table/image/code-block counts, Mermaid and formula rendered/fallback counts, and warnings.
 
-## Regression tests
+## No test verification
 
-All tests use offline fixtures; they need neither Mermaid CLI, network, nor Word. `pytest>=8` is required:
-
-```bash
-python -m pip install pytest
-python -m pytest tests -q
-```
-
-Coverage:
-
-- `tests/test_math.py`: currency amounts, inline code, `$` inside indented and fenced code, escaped `$`, inline/block/list/table formulas, cache reuse for identical formulas, render-failure fallback, unmatched delimiters across lines
-- `tests/test_lists.py`: 2/3/4-space nesting and level-style caps, numbering restarts and `start`, blockquotes/code/images/formulas inside list items, task lists, lists inside blockquotes, trailing newlines
-- `tests/test_blocks.py`: HTML comments, front matter, H1-H6 and font sizes, duplicate-heading bookmarks, blockquotes, horizontal rules, footnote separator and anchor closure, inline formatting, headings with soft line breaks, dead anchors, `javascript:` links, special characters in external links
-- `tests/test_code_blocks.py`: unknown languages, untagged and `~` fences, info strings, entity and tab preservation, long lines and blocks, fallback without Pygments, paragraph-count and size limits
-- `tests/test_tables.py`: header detection, repeated headers, header centering and padding, body alignment, font size, zebra striping, column-width and minimum-width allocation, rows with mismatched cell counts, multi-line cells, empty tables, single columns, two- and three-level nesting with width constraints, cell whitespace normalization, large tables
-- `tests/test_images.py`: relative/parent/percent-encoded/absolute/`file://` paths, width and height limits, natural size, alt text as description, duplicate-image deduplication, WebP to PNG, invalid base64, invalid MIME, missing-image placeholders, no network access when downloads are disabled, SVG fallback
-- `tests/test_document.py`: page and styles, theme colors, heading scaling, cover/TOC, unique bookmarks, internal and external links, argument validation, overwrite, default output name, container integrity, large code-block size
-- `tests/test_heading_numbering.py`: multilevel definition (`1.`/`1.1.`/`1.1.1.`, flush left), prefix stripping (numeric, Chinese, chapter, letter prefixes), cover title exclusion, default off, CLI flag
-- `tests/test_themes_fonts.py`: nine themes and aliases, hex colors, font aliases, font-size bounds, heading size table, black text under the gray theme, heading slugs, bookmark names, image extensions, front-matter boundaries, pure functions
-- `tests/test_cli_media.py`: CLI exit codes, the three Mermaid modes and concurrent rendering (per-diagram invocation counts, 10-worker cap, timeouts), Mermaid config and environment variables, Mermaid height limits (default 7.5in, custom), 16 MB remote-image limit, task-list glyphs
-- `tests/test_cli_extended.py`: `--help`, mutually exclusive arguments, default output name, style option passthrough, cover+toc, overwrite, `--no-download-images`, error and warning output
-- `tests/test_robustness.py`: empty/whitespace-only/front-matter-only documents, BOM, CRLF, extensions, idempotence and temp-directory cleanup (including failure paths), large mixed documents, counter consistency, special characters, rels integrity
-- `tests/test_internals.py`: Mermaid command priority and Chrome detection, concurrent timeout/missing output, nested tables with surrounding text, `section`/unknown-block fallback, invalid `start`, fallback for missing list styles, minimum column widths, spaces and bold/italic in hyperlinks, Pygments token mapping, SVG conversion success and failure, real subprocess CLI
-
-`tests/docx_helpers.py` provides `assert_document_integrity()`: it validates the zip container, XML parsing, that every `pStyle` exists in `styles.xml`, every `numId` exists in `numbering.xml`, every `r:id` has a relationship, bookmark start/end pairs, and unique `docPr` ids. Every test involving images or tables runs this check.
-
-Current size: **380 tests and 95% line coverage of `scripts/markdown_to_word.py`** (the remainder is mostly defensive branches and the `__main__` subprocess entry point).
-
-## Verifying the output
-
-After conversion the script prints something like:
-
-```text
-Created: /path/to/document.docx
-Elements: 3 headings, 12 paragraphs, 5 list items, 1 tables, 2 images, 1 code blocks
-```
-
-Check at least the following:
-
-- The output file exists and ends with `.docx`
-- The script reported no `Warning` or `Error`
-- For documents with images or Mermaid diagrams, `word/media/` contains the expected media files
-- When Mermaid rendering is required, the `Mermaid rendered` count matches the source
-
-Use `unzip -t` for a quick container sanity check:
-
-```bash
-unzip -t document.docx
-```
+This skill only runs the conversion and reports the script output. It performs no test verification: it does not validate the DOCX container or OOXML, does not check the media count of the produced file, does not export a PDF for page spot-checks, and does not run any regression tests.
 
 ## Notes
 
