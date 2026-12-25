@@ -10,7 +10,7 @@ from docx_helpers import (
     paragraph_with,
     texts,
 )
-from scripts.markdown_to_word import markdown_to_word
+from skills.md2docx.scripts.markdown_to_word import markdown_to_word
 
 
 def _styles_by_text(path, expected: list[str]) -> list[str]:

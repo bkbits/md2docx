@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import scripts.markdown_to_word as converter_module
+import skills.md2docx.scripts.markdown_to_word as converter_module
 from docx_helpers import (
     assert_document_integrity,
     drawing_count,
@@ -19,7 +19,7 @@ from docx_helpers import (
     media_names,
     texts,
 )
-from scripts.markdown_to_word import (
+from skills.md2docx.scripts.markdown_to_word import (
     ConversionResult,
     markdown_to_word,
 )
@@ -144,7 +144,7 @@ def test_work_directory_is_removed_on_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(converter_module.tempfile, "TemporaryDirectory", factory)
 
-    from scripts.markdown_to_word import MermaidRenderer
+    from skills.md2docx.scripts.markdown_to_word import MermaidRenderer
 
     monkeypatch.setattr(MermaidRenderer, "_find_command", staticmethod(lambda: None))
     with pytest.raises(RuntimeError):

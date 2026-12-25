@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from docx_helpers import full_text, load
-from scripts.markdown_to_word import main
+from skills.md2docx.scripts.markdown_to_word import main
 
 
 def test_help_exits_zero(capsys):

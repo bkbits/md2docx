@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from docx_helpers import document_xml, full_text, load
-from scripts.markdown_to_word import FormulaRenderer
+from skills.md2docx.scripts.markdown_to_word import FormulaRenderer
 
 
 def _has_matplotlib() -> bool:

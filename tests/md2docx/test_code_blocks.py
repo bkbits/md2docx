@@ -10,7 +10,7 @@ from docx_helpers import (
     load,
     single_run,
 )
-import scripts.markdown_to_word as converter_module
+import skills.md2docx.scripts.markdown_to_word as converter_module
 
 
 def test_unknown_language_falls_back_to_text_lexer(convert):

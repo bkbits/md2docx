@@ -18,7 +18,7 @@ from docx_helpers import (
     load,
     media_names,
 )
-from scripts.markdown_to_word import (
+from skills.md2docx.scripts.markdown_to_word import (
     MAX_IMAGE_HEIGHT_INCHES,
     MAX_IMAGE_WIDTH_INCHES,
     markdown_to_word,

@@ -7,11 +7,14 @@ from pathlib import Path
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.markdown_to_word import ConversionResult, markdown_to_word  # noqa: E402
+from skills.md2docx.scripts.markdown_to_word import (  # noqa: E402
+    ConversionResult,
+    markdown_to_word,
+)
 
 
 @pytest.fixture()

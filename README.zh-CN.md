@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-`md2docx` 将 Markdown 文件或 Markdown 字符串转换为可编辑 Word 文档（`.docx`）。它内置转换脚本 `scripts/markdown_to_word.py`，支持常见 GitHub Flavored Markdown 结构，并提供主题色、字体和字号等基础排版参数。
+`md2docx` 将 Markdown 文件或 Markdown 字符串转换为可编辑 Word 文档（`.docx`）。它内置转换脚本 `skills/md2docx/scripts/markdown_to_word.py`，支持常见 GitHub Flavored Markdown 结构，并提供主题色、字体和字号等基础排版参数。
 
 ## 功能特性
 
@@ -27,12 +27,16 @@
 
 ```text
 md2docx/
-├── SKILL.md
 ├── README.md
 ├── README.zh-CN.md
-├── scripts/
-│   └── markdown_to_word.py
+├── skills/
+│   └── md2docx/
+│       ├── SKILL.md
+│       ├── .gitignore
+│       └── scripts/
+│           └── markdown_to_word.py
 └── tests/
+    └── md2docx/
 ```
 
 ## 依赖安装
@@ -61,7 +65,7 @@ python -m pip install 'markdown-it-py>=3,<5' 'mdit-py-plugins>=0.4,<1' 'beautifu
 
 ## 命令行用法
 
-在技能目录或项目根目录中执行脚本。
+在技能目录（本仓库中为 `skills/md2docx/`）执行脚本。
 
 使用默认样式转换文件：
 
@@ -170,7 +174,7 @@ Mermaid 配置使用紧凑排版：主题字号 `15px`，flowchart 节点 / 层�
 
 ## Python 调用
 
-`markdown_to_word.py` 也可以作为 Python 模块导入：
+`markdown_to_word.py` 也可以作为 Python 模块导入（在技能目录执行）：
 
 ```python
 from pathlib import Path

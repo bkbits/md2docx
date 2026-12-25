@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 
-import scripts.markdown_to_word as converter_module
+import skills.md2docx.scripts.markdown_to_word as converter_module
 from docx_helpers import full_text, load, media_names, texts
-from scripts.markdown_to_word import (
+from skills.md2docx.scripts.markdown_to_word import (
     MAX_IMAGE_WIDTH_INCHES,
     FormulaRenderer,
     MarkdownDocxConverter,
@@ -497,12 +497,12 @@ def test_cli_runs_as_script(tmp_path):
     import subprocess as sp
     import sys
 
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     output = tmp_path / "script.docx"
     completed = sp.run(
         [
             sys.executable,
-            str(root / "scripts" / "markdown_to_word.py"),
+            str(root / "skills" / "md2docx" / "scripts" / "markdown_to_word.py"),
             "--markdown-content",
             "# 标题",
             "--output",

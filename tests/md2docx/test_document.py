@@ -17,7 +17,7 @@ from docx_helpers import (
     style_fonts,
     texts,
 )
-from scripts.markdown_to_word import (
+from skills.md2docx.scripts.markdown_to_word import (
     blend_hex,
     markdown_to_word,
     prepare_markdown,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from docx_helpers import assert_document_integrity, load, style_fonts
-from scripts.markdown_to_word import (
+from skills.md2docx.scripts.markdown_to_word import (
     FONT_ALIASES,
     THEME_COLORS,
     blend_hex,

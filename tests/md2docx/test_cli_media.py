@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from docx_helpers import full_text, load, media_names
-from scripts.markdown_to_word import (
+from skills.md2docx.scripts.markdown_to_word import (
     MAX_IMAGE_WIDTH_INCHES,
     MAX_REMOTE_IMAGE_BYTES,
     MERMAID_MAX_HEIGHT_INCHES,

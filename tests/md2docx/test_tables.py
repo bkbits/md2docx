@@ -14,7 +14,7 @@ from docx_helpers import (
     paragraph_with,
     table_rows_text,
 )
-from scripts.markdown_to_word import MAX_IMAGE_WIDTH_INCHES, markdown_to_word
+from skills.md2docx.scripts.markdown_to_word import MAX_IMAGE_WIDTH_INCHES, markdown_to_word
 
 
 def test_gfm_table_structure_and_header(convert):

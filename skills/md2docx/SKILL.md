@@ -9,10 +9,10 @@ description: "将 Markdown 文件或内容转换为可编辑 DOCX，支持主题
 
 ## 快速开始
 
-在项目根目录执行，使用默认样式转换文件：
+在技能目录执行，使用默认样式转换文件：
 
 ```bash
-python .agents/skills/md2docx/scripts/markdown_to_word.py \
+python scripts/markdown_to_word.py \
   --markdown-file document.md \
   --output document.docx
 ```
@@ -20,7 +20,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 添加封面和 Word 原生目录：
 
 ```bash
-python .agents/skills/md2docx/scripts/markdown_to_word.py \
+python scripts/markdown_to_word.py \
   --markdown-file document.md \
   --output document.docx \
   --cover \
@@ -30,7 +30,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 交付含 Mermaid 的正式文档，要求所有图必须渲染：
 
 ```bash
-python .agents/skills/md2docx/scripts/markdown_to_word.py \
+python scripts/markdown_to_word.py \
   --markdown-file document.md \
   --output document.docx \
   --mermaid required \
@@ -40,7 +40,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 覆盖主题、字体和字号：
 
 ```bash
-python .agents/skills/md2docx/scripts/markdown_to_word.py \
+python scripts/markdown_to_word.py \
   --color professional-green \
   --font 'Microsoft YaHei' \
   --heading-font '黑体' \
@@ -53,7 +53,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 直接传入短 Markdown 内容：
 
 ```bash
-python .agents/skills/md2docx/scripts/markdown_to_word.py \
+python scripts/markdown_to_word.py \
   --markdown-content '# 标题' \
   --output output.docx
 ```

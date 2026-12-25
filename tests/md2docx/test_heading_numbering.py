@@ -6,7 +6,7 @@ import pytest
 from docx.oxml.ns import qn
 
 from docx_helpers import assert_document_integrity, load
-from scripts.markdown_to_word import main
+from skills.md2docx.scripts.markdown_to_word import main
 
 
 def _num_pr(paragraph):

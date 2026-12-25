@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-`md2docx` converts Markdown files or Markdown strings into editable Word documents (`.docx`). It ships the conversion script `scripts/markdown_to_word.py`, supports common GitHub Flavored Markdown constructs, and exposes basic layout options such as theme color, font, and font size.
+`md2docx` converts Markdown files or Markdown strings into editable Word documents (`.docx`). It ships the conversion script `skills/md2docx/scripts/markdown_to_word.py`, supports common GitHub Flavored Markdown constructs, and exposes basic layout options such as theme color, font, and font size.
 
 ## Features
 
@@ -27,12 +27,16 @@
 
 ```text
 md2docx/
-├── SKILL.md
 ├── README.md
 ├── README.zh-CN.md
-├── scripts/
-│   └── markdown_to_word.py
+├── skills/
+│   └── md2docx/
+│       ├── SKILL.md
+│       ├── .gitignore
+│       └── scripts/
+│           └── markdown_to_word.py
 └── tests/
+    └── md2docx/
 ```
 
 ## Dependencies
@@ -61,7 +65,7 @@ Optional dependencies:
 
 ## Command-line usage
 
-Run the script from the skill directory or the project root.
+Run the script from the skill directory (`skills/md2docx/` in this repository).
 
 Convert a file with the default style:
 
@@ -170,7 +174,7 @@ Mermaid runs with a compact layout: theme font size `15px`, flowchart node/rank 
 
 ## Python API
 
-`markdown_to_word.py` can also be imported as a Python module:
+`markdown_to_word.py` can also be imported as a Python module when running from the skill directory:
 
 ```python
 from pathlib import Path
