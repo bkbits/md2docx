@@ -57,6 +57,7 @@ Optional dependencies:
 - `mmdc`, `bunx`, or `npx`: invokes `@mermaid-js/mermaid-cli` to render Mermaid diagrams.
 - `google-chrome`, `chromium`, or `chromium-browser`: browser runtime for Mermaid CLI.
 - `rsvg-convert`: converts SVG images to PNG before embedding.
+- `pywin32` with Word or WPS on Windows: resolves TOC heading page numbers through COM when `--toc` is used.
 
 ## Command-line usage
 
@@ -153,7 +154,7 @@ Available themes:
 ## Cover page and table of contents
 
 - `--cover`: uses the first level-1 Markdown heading as the cover title and adds the current date.
-- `--toc`: inserts a native Word TOC field on the page after the cover; implies a cover.
+- `--toc`: inserts a native Word TOC field on the page after the cover; implies a cover. The field is prefilled with the actual headings and page numbers at generation time. On Windows, page numbers are read from Word or WPS through COM when available; otherwise the entries are still written and Word refreshes the numbers when fields update.
 - `--multi-level-headings`: adds multilevel numbering to body headings and strips their embedded prefixes; the cover title is excluded. Works with `--cover` and `--toc`.
 - Word asks to update fields when the document opens; you can also right-click the TOC and choose "Update Field".
 

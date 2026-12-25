@@ -154,15 +154,35 @@ def test_cover_uses_first_heading_and_removes_it_from_body(convert):
 
 
 def test_toc_adds_cover_field_and_updates(convert):
-    result = convert("# 标题\n\n## 章节\n\n正文\n", toc=True)
+    result = convert("# 标题\n\n## 章节\n\n### 小节\n\n正文\n", toc=True)
     xml = document_xml(result.output_path)
     settings = settings_xml(result.output_path)
+    document_bookmarks = bookmarks(result.output_path)
 
-    assert "TOC" in xml
-    assert 'w:fldSimple' in xml
+    assert 'TOC \\o "1-6"' in xml
+    assert "w:fldSimple" not in xml
+    assert "w:fldChar" in xml
+    assert "PAGEREF" in xml
+    assert ">章节<" in xml
+    assert ">小节<" in xml
+    anchors = re.findall(r'w:anchor="([^"]+)"', xml)
+    assert anchors
+    assert set(anchors) <= set(document_bookmarks)
     assert "<w:updateFields" in settings
     assert settings.index("updateFields") < settings.index("decimalSymbol")
     assert xml.count('w:type="page"') == 2
+
+
+def test_toc_entries_include_multilevel_numbers(convert):
+    result = convert(
+        "# 标题\n\n## 1 概述\n\n### 1.1 细节\n\n正文\n",
+        toc=True,
+        multi_level_headings=True,
+    )
+    xml = document_xml(result.output_path)
+
+    assert ">1. 概述<" in xml
+    assert ">1.1. 细节<" in xml
 
 
 def test_toc_omits_cover_heading_count(convert):

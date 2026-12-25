@@ -81,7 +81,7 @@ python .agents/skills/md2docx/scripts/markdown_to_word.py \
 
 代码块保持 `Consolas` 等宽字体，公式回退保持 `Cambria Math`，不受 `--latin-font` 影响；Mermaid 图内文字使用正文中文字体。
 
-`--cover` 使用 Markdown 首个一级标题生成封面，并附当前日期。`--toc` 会在封面下一页插入 Word 原生目录字段；使用 `--toc` 时自动包含封面。
+`--cover` 使用 Markdown 首个一级标题生成封面，并附当前日期。`--toc` 会在封面下一页插入 Word 原生目录字段，并在生成时写入实际目录条目与页码；使用 `--toc` 时自动包含封面。Windows 上检测到 Word 或 WPS 时通过 COM 只读读取标题页码，不可用时目录条目仍会写入，可在 Word 中更新域刷新页码。
 
 `--multi-level-headings` 为正文标题添加不缩进的 Word 多级列表（`1.`、`1.1.`、`1.1.1.`……），并删除标题文本开头的常见编号（如 `1.1.3.`、`1 概述`、`一、`、`（一）`、`第1章`、`A.`）。封面标题不参与编号，也不删除原文前缀。编号通过 Word 原生 `numbering.xml` 实现，目录与导航窗格会显示编号。
 
@@ -100,7 +100,7 @@ Python API 使用 `multi_level_headings=True` 启用同一行为，同样自动�
 | `--latin-font` | `Times New Roman` | 英文字母与数字字体 |
 | `--font-size` | `9` | 正文与表格基准字号（6-72pt） |
 | `--cover` | 关闭 | 生成封面 |
-| `--toc` | 关闭 | 插入目录字段，并自动启用封面 |
+| `--toc` | 关闭 | 插入目录字段并写入实际目录条目与页码，自动启用封面 |
 | `--multi-level-headings` | 关闭 | 标题自动编号 `1.`/`1.1.`/`1.1.1.`（不缩进），自动删除标题自带编号前缀（CLI 与 Python API 均生效）；封面标题除外 |
 | `--mermaid` | `auto` | `auto` / `required` / `skip` |
 | `--mermaid-timeout` | `120` | 单张 Mermaid 渲染超时（秒） |
@@ -148,6 +148,7 @@ python -m pip install 'markdown-it-py>=3,<5' 'mdit-py-plugins>=0.4,<1' 'beautifu
 - `bunx`/`npx` 首次使用可能下载 Mermaid CLI，需要网络访问，并可能耗时较长。
 - Mermaid CLI 需要 Chromium/Chrome。脚本会检测 `google-chrome`、`chromium`、`chromium-browser`，并兼容 Windows 常见 Chrome/Edge 安装路径。
 - SVG 图片转 PNG 需要 `rsvg-convert`。
+- 目录页码：Windows 上安装 Word 或 WPS 且可通过 COM 调用（`pywin32`）时，`--toc` 会只读打开生成的文档读取标题页码；不可用时目录条目仍会写入，可在 Word 中更新域刷新页码。
 
 不要创建单独的 requirements 文件；依赖以本技能文档为准。
 

@@ -57,6 +57,7 @@ python -m pip install 'markdown-it-py>=3,<5' 'mdit-py-plugins>=0.4,<1' 'beautifu
 - `mmdc`、`bunx` 或 `npx`：用于调用 `@mermaid-js/mermaid-cli` 渲染 Mermaid 图表。
 - `google-chrome`、`chromium` 或 `chromium-browser`：Mermaid CLI 的浏览器运行环境。
 - `rsvg-convert`：用于将 SVG 图片转换为 PNG 后嵌入 DOCX。
+- Windows 上安装 Word 或 WPS 并可通过 COM 调用（`pywin32`）：使用 `--toc` 时通过 COM 读取标题页码。
 
 ## 命令行用法
 
@@ -153,7 +154,7 @@ python scripts/markdown_to_word.py \
 ## 封面与目录
 
 - `--cover`：使用首个 Markdown 一级标题作为封面标题，并附当前日期。
-- `--toc`：在封面下一页插入 Word 原生 TOC 字段；使用时自动包含封面。
+- `--toc`：在封面下一页插入 Word 原生 TOC 字段；使用时自动包含封面。生成时即写入实际目录条目与页码；Windows 上检测到 Word 或 WPS 时通过 COM 读取标题页码，否则目录条目仍会写入，可在 Word 中更新域刷新页码。
 - `--multi-level-headings`：为正文标题添加多级编号并删除标题自带序号，封面标题除外；可与 `--cover`、`--toc` 组合。
 - Word 打开文档时会请求更新目录；也可在目录上右键选择“更新域”。
 

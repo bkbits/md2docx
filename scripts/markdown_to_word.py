@@ -40,12 +40,18 @@ from typing import Any, Iterable, Sequence, TypedDict, cast
 try:
     from bs4 import BeautifulSoup, Comment, NavigableString, Tag
     from docx import Document
+    from docx.enum.style import WD_STYLE_TYPE
     from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
-    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+    from docx.enum.text import (
+        WD_ALIGN_PARAGRAPH,
+        WD_BREAK,
+        WD_TAB_ALIGNMENT,
+        WD_TAB_LEADER,
+    )
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
-    from docx.shared import Inches, Pt, RGBColor
+    from docx.shared import Emu, Inches, Pt, RGBColor
     from docx.styles.style import ParagraphStyle
     from docx.text.run import Run
     from markdown_it import MarkdownIt
@@ -533,6 +539,13 @@ class ConversionResult:
     warnings: list[str] = field(default_factory=list)
 
 
+@dataclass
+class TocEntry:
+    level: int
+    text: str
+    bookmark: str
+
+
 class MermaidRenderer:
     """Render Mermaid source with mmdc, bunx, or npx."""
 
@@ -861,6 +874,10 @@ class MarkdownDocxConverter:
         self.parser = build_markdown_parser()
         self.bookmark_id = 1
         self.bookmarks: dict[str, str] = {}
+        self.toc_entries: list[TocEntry] = []
+        self.toc_page_texts: dict[str, Any] = {}
+        self._toc_anchor: Any = None
+        self.heading_counters = [0] * 6
         self.mermaid_index = 0
         self.mermaid_results: list[tuple[Path | None, str | None]] = []
         self.image_index = 0
@@ -946,6 +963,48 @@ class MarkdownDocxConverter:
             "Markdown, DOCX, Mermaid, Word, GFM"
         )
 
+        if self.toc:
+            self._create_toc_styles()
+
+    def _create_toc_styles(self) -> None:
+        section = self.document.sections[0]
+        content_width = Emu(
+            section.page_width - section.left_margin - section.right_margin
+        )
+        for level in range(1, 7):
+            name = f"toc {level}"
+            try:
+                style = cast(ParagraphStyle, self.document.styles[name])
+            except KeyError:
+                style = cast(
+                    ParagraphStyle,
+                    self.document.styles.add_style(
+                        name, WD_STYLE_TYPE.PARAGRAPH
+                    ),
+                )
+                style.element.set(qn("w:styleId"), f"TOC{level}")
+                style.element.attrib.pop(qn("w:customStyle"), None)
+            set_style_font(
+                style,
+                self.font,
+                self.font_size,
+                self.text_color,
+                latin_font=self.latin_font,
+            )
+            paragraph_format = style.paragraph_format
+            paragraph_format.left_indent = Pt(
+                self.font_size * 2 * (level - 1)
+            )
+            paragraph_format.first_line_indent = Pt(0)
+            paragraph_format.space_before = Pt(0)
+            paragraph_format.space_after = Pt(max(2, self.font_size * 0.25))
+            paragraph_format.line_spacing = DEFAULT_LINE_SPACING
+            paragraph_format.tab_stops.add_tab_stop(
+                content_width,
+                WD_TAB_ALIGNMENT.RIGHT,
+                WD_TAB_LEADER.DOTS,
+            )
+
     def convert(self) -> ConversionResult:
         prepared = prepare_markdown(self.markdown_text)
         soup = BeautifulSoup(self.parser.render(prepared), "html.parser")
@@ -974,8 +1033,13 @@ class MarkdownDocxConverter:
         for node in nodes:
             self._render_block(node)
 
+        if self.toc:
+            self._build_toc_field()
+
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
         self.document.save(str(self.output_path))
+        if self.toc and self.toc_entries:
+            self._update_toc_page_numbers()
         return self.result
 
     def _render_mermaid_diagrams(self, soup: BeautifulSoup) -> None:
@@ -1032,14 +1096,7 @@ class MarkdownDocxConverter:
         run.bold = True
 
         paragraph = self.document.add_paragraph()
-        field = OxmlElement("w:fldSimple")
-        field.set(qn("w:instr"), 'TOC \\o "1-6" \\h \\z \\u')
-        placeholder = OxmlElement("w:r")
-        text = OxmlElement("w:t")
-        text.text = "更新目录以显示标题"
-        placeholder.append(text)
-        field.append(placeholder)
-        paragraph._p.append(field)
+        self._toc_anchor = paragraph
         self._add_page_break()
 
         update_fields = self.document.settings.element.find(qn("w:updateFields"))
@@ -1049,6 +1106,112 @@ class MarkdownDocxConverter:
                 update_fields, *SETTINGS_AFTER_UPDATE_FIELDS
             )
         update_fields.set(qn("w:val"), "true")
+
+    def _build_toc_field(self) -> None:
+        anchor = self._toc_anchor
+        if anchor is None:
+            return
+        paragraphs = []
+        entries = self.toc_entries
+        if not entries:
+            paragraph = self.document.add_paragraph()
+            self._append_toc_field_start(paragraph)
+            self._append_field_char(paragraph, "end")
+            paragraphs.append(paragraph)
+        else:
+            last_index = len(entries) - 1
+            for index, entry in enumerate(entries):
+                paragraph = self.document.add_paragraph(
+                    style=f"toc {entry.level}"
+                )
+                if index == 0:
+                    self._append_toc_field_start(paragraph)
+                self._append_toc_hyperlink(
+                    paragraph, entry.text, entry.bookmark
+                )
+                tab_run = OxmlElement("w:r")
+                tab_run.append(OxmlElement("w:tab"))
+                paragraph._p.append(tab_run)
+                self.toc_page_texts[entry.bookmark] = (
+                    self._append_pageref_field(paragraph, entry.bookmark)
+                )
+                if index == last_index:
+                    self._append_field_char(paragraph, "end")
+                paragraphs.append(paragraph)
+        for paragraph in paragraphs:
+            anchor._p.addprevious(paragraph._p)
+        anchor._p.getparent().remove(anchor._p)
+        self._toc_anchor = None
+
+    def _append_field_char(self, paragraph, char_type: str) -> None:
+        run = OxmlElement("w:r")
+        field_char = OxmlElement("w:fldChar")
+        field_char.set(qn("w:fldCharType"), char_type)
+        run.append(field_char)
+        paragraph._p.append(run)
+
+    def _append_toc_field_start(self, paragraph) -> None:
+        self._append_field_char(paragraph, "begin")
+        run = OxmlElement("w:r")
+        instruction = OxmlElement("w:instrText")
+        instruction.set(qn("xml:space"), "preserve")
+        instruction.text = ' TOC \\o "1-6" \\h \\z \\u '
+        run.append(instruction)
+        paragraph._p.append(run)
+        self._append_field_char(paragraph, "separate")
+
+    def _append_toc_hyperlink(
+        self, paragraph, text: str, anchor: str
+    ) -> None:
+        hyperlink = OxmlElement("w:hyperlink")
+        hyperlink.set(qn("w:anchor"), anchor)
+        hyperlink.set(qn("w:history"), "1")
+        run = OxmlElement("w:r")
+        text_element = OxmlElement("w:t")
+        if text.startswith(" ") or text.endswith(" "):
+            text_element.set(qn("xml:space"), "preserve")
+        text_element.text = text
+        run.append(text_element)
+        hyperlink.append(run)
+        paragraph._p.append(hyperlink)
+
+    def _append_pageref_field(self, paragraph, bookmark: str):
+        self._append_field_char(paragraph, "begin")
+        run = OxmlElement("w:r")
+        instruction = OxmlElement("w:instrText")
+        instruction.set(qn("xml:space"), "preserve")
+        instruction.text = f" PAGEREF {bookmark} \\h "
+        run.append(instruction)
+        paragraph._p.append(run)
+        self._append_field_char(paragraph, "separate")
+        run = OxmlElement("w:r")
+        text_element = OxmlElement("w:t")
+        text_element.text = ""
+        run.append(text_element)
+        paragraph._p.append(run)
+        self._append_field_char(paragraph, "end")
+        return text_element
+
+    def _update_toc_page_numbers(self) -> None:
+        bookmarks = [entry.bookmark for entry in self.toc_entries]
+        pages = read_heading_page_numbers(self.output_path, bookmarks)
+        if not pages:
+            self.result.warnings.append(
+                "TOC page numbers could not be resolved; update fields in "
+                "Word or WPS to refresh the table of contents."
+            )
+            return
+        changed = False
+        for bookmark, page in pages.items():
+            text_element = self.toc_page_texts.get(bookmark)
+            if text_element is None:
+                continue
+            value = str(page)
+            if text_element.text != value:
+                text_element.text = value
+                changed = True
+        if changed:
+            self.document.save(str(self.output_path))
 
     def _add_page_break(self) -> None:
         paragraph = self.document.add_paragraph()
@@ -1178,6 +1341,24 @@ class MarkdownDocxConverter:
         self._add_bookmark(paragraph, bookmark_name)
         self.bookmarks[heading_id] = bookmark_name
         self.result.headings += 1
+        if self.toc:
+            self.toc_entries.append(
+                self._make_toc_entry(paragraph, level, bookmark_name)
+            )
+
+    def _make_toc_entry(
+        self, paragraph, level: int, bookmark: str
+    ) -> TocEntry:
+        text = paragraph.text.strip()
+        if self.multi_level_headings:
+            self.heading_counters[level - 1] += 1
+            for deeper in range(level, len(self.heading_counters)):
+                self.heading_counters[deeper] = 0
+            number = ".".join(
+                str(value) for value in self.heading_counters[:level]
+            ) + "."
+            text = f"{number} {text}".strip()
+        return TocEntry(level=level, text=text, bookmark=bookmark)
 
     def _render_paragraph(
         self,
@@ -2224,6 +2405,97 @@ def slugify_heading(value: str, separator: str = "-") -> str:
 def make_bookmark_name(value: str) -> str:
     digest = hashlib.sha1(value.encode("utf-8")).hexdigest()[:12]
     return f"md_{digest}"
+
+
+TOC_PAGE_TIMEOUT_SECONDS = 60
+
+TOC_PAGE_WORKER = r"""
+import json
+import sys
+
+import win32com.client
+
+path = sys.argv[1]
+bookmarks = json.loads(sys.argv[2])
+pages = {}
+application = None
+document = None
+try:
+    application = win32com.client.DispatchEx("Word.Application")
+    application.Visible = False
+    application.DisplayAlerts = 0
+    document = application.Documents.Open(
+        path, ReadOnly=True, AddToRecentFiles=False
+    )
+    for bookmark in bookmarks:
+        try:
+            # 3 = wdActiveEndPageNumber
+            page = document.Bookmarks(bookmark).Range.Information(3)
+        except Exception:
+            continue
+        pages[bookmark] = int(page)
+finally:
+    if document is not None:
+        try:
+            document.Close(False)
+        except Exception:
+            pass
+    if application is not None:
+        try:
+            application.Quit()
+        except Exception:
+            pass
+print(json.dumps(pages))
+"""
+
+
+def read_heading_page_numbers(
+    path: str | Path, bookmarks: Sequence[str]
+) -> dict[str, int]:
+    """Read heading page numbers through Word or WPS COM in a subprocess."""
+    if os.name != "nt" or not bookmarks:
+        return {}
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("win32com") is None:
+            return {}
+    except Exception:
+        return {}
+    try:
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                TOC_PAGE_WORKER,
+                str(Path(path).resolve()),
+                json.dumps(list(bookmarks)),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=TOC_PAGE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if completed.returncode != 0:
+        return {}
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    if not lines:
+        return {}
+    try:
+        payload = json.loads(lines[-1])
+    except ValueError:
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    pages: dict[str, int] = {}
+    for bookmark, page in payload.items():
+        try:
+            pages[str(bookmark)] = int(page)
+        except (TypeError, ValueError):
+            continue
+    return pages
 
 
 def blend_hex(color_a: str, color_b: str, ratio_b: float) -> str:
